@@ -5,8 +5,12 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { BACKGROUND_CONTEXT, type EpochMs, epochNow } from "@earendil-works/pi-roam/v1";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { person } from "@earendil-works/pi-roam/v1/testing";
+import { FIRST_SETTINGS } from "../contract.ts";
+import { Store } from "../store.ts";
 import { git, PNG, reports, shell, type World, world } from "./world.ts";
 
 let w: World | undefined;
@@ -181,6 +185,35 @@ describe("a fix", { concurrency: false }, () => {
 		await w.asServer(async (ctx) => (await ctx.get(Things, {})).remove({ thing: app }, ctx));
 		for (let i = 0; i < 60 && (await state()) === "working"; i++) await sleep(200);
 		assert.equal(await state(), "idle");
+	});
+
+	it("runs nothing for someone who doesn't own the Pi any more", async () => {
+		w = await world(["Hello."]);
+		const token = await w.pair();
+		const ann = await person(w.t, { name: "Ann", in: [w.project], role: "admin" }, BACKGROUND_CONTEXT);
+		const { app, project: workspace, folder } = w;
+		await w.asServer(async (ctx) => {
+			const store = await ctx.get(Store, {});
+			await store.addApp({ app, workspace, owner: ann.person }, ctx);
+			await store.configure({ app, settings: { ...FIRST_SETTINGS, folder } }, ctx);
+		});
+		await w.send(token, { text: "Comma" });
+		assert.match((await w.reaches("failed")).note, /no longer owns this Pi/);
+		assert.equal(git(folder, "branch", "--list", "quickfix/*"), "");
+	});
+
+	it("stops an agent still at work after two hours", async () => {
+		w = await world([shell("sleep 60"), "Done."]);
+		await w.send(await w.pair(), { text: "Comma" });
+		const { id } = await started(w);
+		await w.asServer(async (ctx) => {
+			const store = await ctx.get(Store, {});
+			// Once it was written to: the start sets the time itself.
+			for (let i = 0; i < 100 && (await store.capture({ id }, ctx))?.step !== "agent"; i++) await sleep(100);
+			const saidAt = (epochNow() - 2 * 60 * 60_000 - 1) as EpochMs;
+			assert.ok(await store.change({ id, run: 1, set: { saidAt } }, ctx));
+		});
+		assert.match((await w.reaches("needs_you")).note, /two hours/);
 	});
 
 	it("says so when the project's sessions have no model", async () => {

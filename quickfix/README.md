@@ -6,6 +6,8 @@ A bug you send becomes a session in the app's project. Its agent works in a git 
 `quickfix/…`; when it is done, your check command runs. A pass makes the capture Ready, with the branch to look at and
 ship. Nothing is pushed or merged.
 
+![An app's captures: saved, needing an answer, and ready with its branch](./images/captures.png)
+
 ## Install
 
 Pi Roam 1.12 or newer. On the machine your Pi runs on:
@@ -21,8 +23,13 @@ Only an owner of the Pi can add or change an app: its commands run as the Pi doe
 1. In the project of your app, add an **App**.
 2. In its settings, name the **repository folder** and the **check command**. A worktree starts without what git
    ignores, so set a **setup command** too when the check needs dependencies (`pnpm install`).
+
+   ![An app's settings](./images/settings.png)
+
 3. The project's session defaults need a model.
 4. On the app's page, give the device a name and press **Pair a device**. The code works once, for 10 minutes.
+
+   ![A pairing code below the paired devices](./images/pairing.png)
 
 ## Send
 
