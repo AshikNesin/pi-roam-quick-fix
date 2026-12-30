@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "io.nesin.quickfix",
+	"version": "0.1.0",
+	"title": "Quick fix",
+	"description": "Send a bug or an improvement from any app you own to your Pi, and get back a checked change.",
+	"icon": "bolt",
+	"requires": ["pi.environments", "pi.harness", "pi.sessions"]
+}

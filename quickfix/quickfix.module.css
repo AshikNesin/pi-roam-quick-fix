@@ -1,0 +1,60 @@
+.page {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 760px;
+	margin: 0 auto;
+	padding: 16px;
+}
+.list {
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.capture {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 14px 0;
+	border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+.text {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+.muted {
+	opacity: 0.68;
+	overflow-wrap: anywhere;
+	font-size: 0.875em;
+}
+.note {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-height: 12em;
+	overflow-y: auto;
+	font-size: 0.9375em;
+}
+.branch {
+	overflow-wrap: anywhere;
+	font-size: 0.875em;
+}
+.devices {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+.pair {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 8px;
+}
+.instructions {
+	min-height: 96px;
+}
