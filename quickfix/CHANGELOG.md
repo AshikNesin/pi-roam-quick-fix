@@ -2,12 +2,12 @@
 
 ### Added
 
-- `quickfix.js` as a public file: one tag puts the sheet in a web app, with nothing to download. Serving your own copy still
-  works.
+- One tag puts the sheet in a web app: your Pi serves `quickfix.js` to it. The same file is at the repository's root for a
+  CDN, and serving your own copy still works.
 
 ### Changed
 
-- Without `data-pi` the sheet looks for your Pi on this computer, at `http://127.0.0.1:8799`.
+- `data-pi` is needed only when the file doesn't come from your Pi.
 
 ## [0.2.0]
 

@@ -78,26 +78,33 @@ These bind this plugin's own shipping. An agent with a shell can do whatever you
 1. Add this tag to every page:
 
    ```html
-   <script src="https://cdn.jsdelivr.net/gh/AshikNesin/pi-roam-quick-fix@0.3.0/quickfix.js" async></script>
+   <script src="http://127.0.0.1:8799/x/io.nesin.quickfix/quickfix.js" async></script>
    ```
 
    | Attribute | |
    | --- | --- |
-   | `data-pi` | where your Pi is, such as `https://fix.example.com`. Without it `http://127.0.0.1:8799`: this computer |
+   | `data-pi` | where your Pi is, such as `https://fix.example.com`; needed only when the file comes from elsewhere |
    | `data-release` | the commit your app was built from; without it the app can't ask "Is it fixed?" |
    | `data-button="off"` | hides the button and leaves <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>.</kbd> |
 
-   The app's page in Pi Roam shows the tag with your address in it.
+   That is a Pi on this computer. For an app that is online, set the [tunnel](#reach-it-from-outside) up first: the app's page
+   in Pi Roam then shows the tag with its address.
 
 2. In Pi Roam, **Pair a device**. Open your app with `#quickfix` at the end of its address and type the code.
 3. To read plans and answers there, set **Paired devices may** to "Also read answers and reply".
 
-The file comes from this repository through [jsDelivr](https://www.jsdelivr.com), and every visitor's browser loads it. Keep the
-exact version in the address: that file never changes. For an app with sensitive data, serve it yourself instead: download
-it from the app's page in Pi Roam and change `src`.
+Your Pi serves the file, so it always fits your version, and every visitor's browser asks your Pi for it. While the Pi is off,
+your app works as ever, without the sheet. To have the sheet there anyway, holding what you send until the Pi is back, or
+to keep visitors away from your Pi, load it from [jsDelivr](https://www.jsdelivr.com), which serves this repository's newest:
 
-A strict content security policy needs `https://cdn.jsdelivr.net` in `script-src` (not for your own copy), your Pi's
-address in `connect-src`, and `blob:` in `img-src` for image previews.
+```html
+<script src="https://cdn.jsdelivr.net/gh/AshikNesin/pi-roam-quick-fix@latest/quickfix.js" data-pi="https://fix.example.com" async></script>
+```
+
+Or serve it yourself: download it from the app's page in Pi Roam. Both need `data-pi`.
+
+A strict content security policy needs your Pi's address in `script-src` (or `https://cdn.jsdelivr.net`) and in
+`connect-src`, and `blob:` in `img-src` for image previews.
 
 Visitors see nothing, and nothing is recorded for them. Your own browser sends the element you picked, the page's address
 without its query, and recent errors and failed requests; each can be left out. What stands in form fields is never read,
@@ -195,8 +202,8 @@ cd pi-roam-quick-fix
 pi-roam plugin install "$PWD"
 ```
 
-After a change to `widget.ts`, `npm run sheet` writes `quickfix.js` anew. A release needs the git tag `v<version>`: the CDN
-serves the file by it.
+After a change to `widget.ts`, `npm run sheet` writes `quickfix.js` anew. The CDN serves it from `main` within about 12
+hours. Once the repository has version tags, `@latest` is the newest tag instead, so tag every release from then on.
 
 The checks:
 

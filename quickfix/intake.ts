@@ -369,15 +369,12 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 			return answer(200, said({ ...row, ...set } as CaptureRow, settings));
 		};
 
-		const script = Buffer.from(WIDGET);
+		// Text under its own type, not `bytes`: Pi gives those to no other site, and a web app loads this one. It is the
+		// same for everybody and holds nothing of the Pi's.
 		const widget = async (): Promise<HttpResponse> => ({
-			kind: "bytes",
-			mime: "text/javascript; charset=utf-8",
-			size: script.length,
-			read: async (offset, length) => script.subarray(offset, offset + length),
-			// Saved into the app: Pi gives no file to another site's page.
-			download: "quickfix.js",
-			headers: { "Cache-Control": "no-cache" },
+			kind: "html",
+			body: WIDGET,
+			headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "public, max-age=3600" },
 		});
 
 		/** A route any origin reaches, anonymous to Pi: its token is the only thing that lets it in. */

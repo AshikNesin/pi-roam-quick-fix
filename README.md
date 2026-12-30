@@ -40,10 +40,11 @@ Or without a terminal, such as with the macOS app: search for **Plugins** in Pi 
 Point your web app at it with one line, on every page:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/AshikNesin/pi-roam-quick-fix@0.3.0/quickfix.js" async></script>
+<script src="http://127.0.0.1:8799/x/io.nesin.quickfix/quickfix.js" async></script>
 ```
 
-Visitors see nothing: only a browser you paired does.
+That is your Pi on this computer; the app's page in Pi Roam shows the tag with your own address. Visitors see nothing: only a
+browser you paired does.
 
 Setting up an app, the sheet for web apps, sending with `curl` or an iPhone Shortcut, shipping, the tunnel and the
 limits:

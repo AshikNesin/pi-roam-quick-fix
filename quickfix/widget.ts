@@ -1,5 +1,5 @@
-// The sheet for web apps. `quickfix.js` at the repository's root is this as a public file (`npm run sheet` writes it), which
-// a CDN serves by version; an app may serve its own copy. Never from the Pi: the sheet is there while the Pi is not. Point at what is wrong, say it, follow what the agent makes of it.
+// The sheet for web apps: a tag loads `quickfix.js` from the Pi, or the same file from the repository's root through a CDN
+// (`npm run sheet` writes it) or from the app itself, which are there while the Pi is not. Point at what is wrong, say it, follow what the agent makes of it.
 // It does nothing for a visitor: only a browser paired with this app (`#quickfix` in the address asks for the code)
 // draws or records anything. `sheet` is sent as its own source, so it uses nothing from outside itself.
 import type { Action, CaptureKind, CaptureState, Devices } from "./contract.ts";
@@ -24,9 +24,10 @@ function sheet(): void {
 
 	const script = document.currentScript as HTMLScriptElement | null;
 	const global = window as unknown as { quickfixLoaded?: boolean };
-	// Without `data-pi`: a Pi on this computer, where Pi Roam listens by default.
-	const pi = script?.dataset.pi || "http://127.0.0.1:8799";
 	if (script === null || global.quickfixLoaded) return;
+	// Without `data-pi`: the Pi this came from, else one on this computer, where Pi Roam listens by default.
+	const fromPi = script.src.includes("/x/io.nesin.quickfix/");
+	const pi = script.dataset.pi || (fromPi ? new URL(script.src).origin : "http://127.0.0.1:8799");
 	global.quickfixLoaded = true;
 	const api = new URL("/x/io.nesin.quickfix/api/v1/", pi).href;
 	const release = script.dataset.release ?? "";

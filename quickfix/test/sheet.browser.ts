@@ -1,11 +1,10 @@
 // The sheet in a real browser, on an app of another origin with a strict content security policy.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, it } from "node:test";
 import { type Browser, chromium, type Page } from "playwright-core";
-import { PUBLIC_FILE } from "./public-sheet.ts";
+import { quickfixPlugin } from "../plugin.ts";
 import { git, reports, shell, type World, world } from "./world.ts";
 
 const COMMA = "Prices of a thousand and more have a comma now.";
@@ -15,23 +14,18 @@ let page: Page;
 let url: string;
 let pi: string;
 let release = "0000000";
-let script: Buffer;
 
 const shop = createServer((request, response) => {
-	if (request.url === "/quickfix.js") {
-		response.setHeader("content-type", "text/javascript");
-		return void response.end(script);
-	}
 	if (request.url!.startsWith("/broken")) return void response.writeHead(500).end();
 	response.setHeader("content-type", "text/html");
 	response.setHeader(
 		"content-security-policy",
-		`default-src 'self'; script-src 'self' 'nonce-a'; connect-src 'self' ${pi}; img-src 'self' blob:`,
+		`default-src 'self'; script-src 'self' ${pi} 'nonce-a'; connect-src 'self' ${pi}; img-src 'self' blob:`,
 	);
 	response.end(`<!doctype html><title>Shop</title><h1>Your cart</h1><p data-testid="total">$1242</p>
 <input aria-label="Card number" value="4111 1111"><button>Pay</button>
 <script nonce="a">setTimeout(() => { throw new Error("rate is undefined") }, 50); fetch("/broken?secret=1")</script>
-<script src="/quickfix.js" data-pi="${pi}" data-release="${release}" async></script>`);
+<script src="${pi}${quickfixPlugin.route("quickfix.js")}" data-release="${release}" async></script>`);
 });
 
 before(async () => {
@@ -47,7 +41,6 @@ before(async () => {
 		{ remote: true },
 	);
 	pi = `http://127.0.0.1:${w.t.port}`;
-	script = await readFile(PUBLIC_FILE);
 	await new Promise<void>((resolve) => shop.listen(0, "127.0.0.1", resolve));
 	url = `http://localhost:${(shop.address() as AddressInfo).port}/cart?user=7`;
 	const executablePath = process.env.CHROMIUM_BIN;
