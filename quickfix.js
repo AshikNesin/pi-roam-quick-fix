@@ -3,9 +3,10 @@
 	/** A capture as the Pi answers it, or one that waits here. */
 	const script = document.currentScript                            ;
 	const global = window                                           ;
-	// Without `data-pi`: a Pi on this computer, where Pi Roam listens by default.
-	const pi = script?.dataset.pi || "http://127.0.0.1:8799";
 	if (script === null || global.quickfixLoaded) return;
+	// Without `data-pi`: the Pi this came from, else one on this computer, where Pi Roam listens by default.
+	const fromPi = script.src.includes("/x/io.nesin.quickfix/");
+	const pi = script.dataset.pi || (fromPi ? new URL(script.src).origin : "http://127.0.0.1:8799");
 	global.quickfixLoaded = true;
 	const api = new URL("/x/io.nesin.quickfix/api/v1/", pi).href;
 	const release = script.dataset.release ?? "";
