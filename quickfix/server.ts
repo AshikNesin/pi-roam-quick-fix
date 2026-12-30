@@ -18,8 +18,9 @@ import { OwnerAccess, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { AppKind, Reports, type Settings, SHOWN } from "./contract.ts";
 import { codeHash, dropImages, newCode, serveIntake } from "./intake.ts";
 import { messages } from "./messages.ts";
+import { approved, confirmed, replied, shipped } from "./moves.ts";
 import { type Place, serveRunner } from "./runner.ts";
-import { type AppId, type CaptureRow, Store, serveStore } from "./store.ts";
+import { type AppId, type CaptureRow, type Patch, Store, serveStore } from "./store.ts";
 
 /** How long a pairing code works. */
 const CODE_MS = 10 * 60_000;
@@ -35,7 +36,9 @@ async function ownerOf(caller: Caller, ctx: Ctx<PiRoamPrincipal>): Promise<Perso
 
 /** The settings as kept: trimmed, the host a bare name. */
 function checked(settings: Settings): Settings {
-	const trimmed = Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, value.trim()])) as Settings;
+	const trimmed = Object.fromEntries(
+		Object.entries(settings).map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]),
+	) as Settings;
 	const host = trimmed.host
 		.toLowerCase()
 		.replace(/^https?:\/\//, "")
@@ -64,14 +67,16 @@ const shown = (row: CaptureRow) => ({
 	state: row.state,
 	note: row.note,
 	branch: row.branch,
+	size: row.size,
+	link: row.link,
 	session: row.session,
 });
 
 export default defineFacet((host) => {
 	/** What hooks without a `self` need of the running server: the runner sets it as it starts. */
-	const place: Place = { dataDir: "", stop: async () => {} };
+	const place: Place = { dataDir: "", stop: async () => {}, live: async () => false };
 	serveStore(host);
-	serveIntake(host);
+	serveIntake(host, place);
 	serveRunner(host, place);
 
 	thingServer(host, AppKind, {
@@ -82,6 +87,15 @@ export default defineFacet((host) => {
 				const row = await store.capture({ id }, ctx);
 				if (row === null || row.app !== app) throw invalid("args", "quickfix: no such capture here");
 				return row;
+			};
+			const act = async (id: string, what: (row: CaptureRow) => Patch | undefined, ctx: Ctx<PiRoamPrincipal>) => {
+				await ownerOf(caller, ctx);
+				const row = await captureOf(id, ctx);
+				const set = what(row);
+				if (set === undefined || !(await store.move({ id: row.id, run: row.run, state: row.state, set }, ctx))) {
+					throw invalid("args", "quickfix: the capture moved on", { message: messages.message("movedOn") });
+				}
+				return null;
 			};
 			return {
 				settings: () =>
@@ -134,12 +148,25 @@ export default defineFacet((host) => {
 								outcome: "",
 								reminded: 0,
 								failures: 0,
+								// A saved one, planned, is approved; one to ship keeps to its limits.
+								action: row.action === "save" ? "fix" : row.action,
+								approved: 0,
+								said: "",
+								ask: "",
+								ship: "",
+								head: "",
+								size: "",
+								link: "",
 							},
 						},
 						ctx,
 					);
 					return null;
 				},
+				reply: ({ capture, text }, ctx) => act(capture, (row) => replied(row, text), ctx),
+				approve: ({ capture }, ctx) => act(capture, approved, ctx),
+				ship: ({ capture }, ctx) => act(capture, (row) => shipped(row, "owner"), ctx),
+				confirm: ({ capture }, ctx) => act(capture, confirmed, ctx),
 				dismiss: async ({ capture }, ctx) => {
 					await ownerOf(caller, ctx);
 					const row = await captureOf(capture, ctx);
@@ -191,7 +218,7 @@ export default defineFacet((host) => {
 				report: async ({ outcome, summary }, ctx) => {
 					if (principal?.kind !== "worker") throw forbidden("quickfix: only a session's agent reports");
 					const row = (await store.captures.ofSession.page({ session: principal.session }, 1, ctx)).items[0];
-					if (row === undefined || row.state === "dismissed") {
+					if (row === undefined || row.state === "dismissed" || row.state === "confirmed") {
 						throw invalid("args", "quickfix: this session works on no capture");
 					}
 					// Also after it stopped: the person answered in the session, and the agent went on.
@@ -203,8 +230,16 @@ export default defineFacet((host) => {
 							set: {
 								outcome,
 								note: summary,
+								said: summary,
 								...(again
-									? { state: "working", step: "agent", saidAt: epochNow(), failures: 0, reminded: 0 }
+									? {
+											state: "working",
+											step: "agent",
+											saidAt: epochNow(),
+											failures: 0,
+											reminded: 0,
+											turn: row.turn + 1,
+										}
 									: {}),
 							},
 						},

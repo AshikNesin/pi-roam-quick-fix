@@ -32,7 +32,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { AppKind, type Capture, FIRST_SETTINGS, REPORT_TOOL, type Settings } from "../contract.ts";
 import { quickfixPlugin } from "../plugin.ts";
-import type { AppId } from "../store.ts";
+import { type AppId, Store } from "../store.ts";
 
 export const ROOT = fileURLToPath(new URL("../", import.meta.url));
 export const FEEDBACK = quickfixPlugin.route("api/v1/feedback");
@@ -57,7 +57,7 @@ export const git = (cwd: string, ...args: string[]) => execFileSync("git", args,
 export async function world(
 	script: readonly string[],
 	settings: Partial<Settings> = {},
-	options: { model?: false } = {},
+	options: { model?: false; remote?: true } = {},
 ) {
 	const folder = await mkdtemp(join(tmpdir(), "quickfix-"));
 	git(folder, "init", "-q", "-b", "main");
@@ -66,6 +66,12 @@ export async function world(
 	await writeFile(join(folder, "price.txt"), "1242\n");
 	git(folder, "add", "-A");
 	git(folder, "commit", "-q", "-m", "start");
+	// Where it ships to, for the cases that do.
+	const remote = `${folder}-remote.git`;
+	if (options.remote === true) {
+		git(folder, "clone", "-q", "--bare", folder, remote);
+		git(folder, "remote", "add", "origin", remote);
+	}
 	let t: TestServer = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, context);
 	const owner = await machineOwner(t, context);
 	const asServer = <T>(fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>) => t.host.root(fn, context);
@@ -196,12 +202,26 @@ export async function world(
 	const close = async () => {
 		await t.close(context);
 		await rm(folder, { recursive: true, force: true });
+		await rm(remote, { recursive: true, force: true });
 	};
+	/** What a paired device says about a capture it sent. */
+	const says = (token: string, id: string, body: object) =>
+		call("POST", `${FEEDBACK}/${id}/reply`, { body, headers: { authorization: `Bearer ${token}` } });
+	/** What a paired device reads of its captures. */
+	const recent = async (token: string, release = "") =>
+		(await call("GET", `${FEEDBACK}?release=${release}`, { headers: { authorization: `Bearer ${token}` } })).body
+			.data as { devices: string; captures: Record<string, unknown>[] };
+	/** The captures as they are kept, with what came along. */
+	const captures = () => asServer(async (ctx) => (await ctx.get(Store, {})).captures.ofApp.page({ app }, 20, ctx));
 	return {
+		captures,
 		get t() {
 			return t;
 		},
 		folder,
+		remote,
+		says,
+		recent,
 		owner,
 		project,
 		app,

@@ -78,6 +78,17 @@ describe("the tunnel", () => {
 		assert.deepEqual([asked.status, asked.headers["access-control-allow-origin"]], [204, "*"]);
 		const refused = await w.call("POST", FEEDBACK, { body: new FormData(), headers: { origin } });
 		assert.deepEqual([refused.status, refused.headers["access-control-allow-origin"]], [401, "*"]);
+		// As a browser marks it: Pi treats such a request apart.
+		const marked = await w.call("GET", FEEDBACK, {
+			headers: {
+				origin,
+				authorization: `Bearer ${token}`,
+				"sec-fetch-site": "cross-site",
+				"sec-fetch-mode": "cors",
+				"sec-fetch-dest": "empty",
+			},
+		});
+		assert.deepEqual([marked.status, data(marked).devices], [200, "send"]);
 	});
 });
 
@@ -105,7 +116,7 @@ describe("sending", () => {
 	});
 
 	it("does what the app's settings say for its kind", async () => {
-		assert.equal(data(await w.send(token, { text: "An idea", kind: "feature_request" })).state, "saved");
+		assert.equal(data(await w.send(token, { text: "Remember", kind: "other" })).state, "saved");
 	});
 
 	it("refuses what it can't use, with why", async () => {
@@ -113,7 +124,7 @@ describe("sending", () => {
 			[{ text: " " }, 400],
 			[{ text: "x".repeat(5_001) }, 400],
 			[{ text: "a", kind: "rant" }, 400],
-			[{ text: "a", intent: "ship" }, 400],
+			[{ text: "a", intent: "deploy" }, 400],
 			[{ text: "a", capture_id: "../../etc" }, 400],
 			// A picture by name only.
 			[{ text: "a", image: new File(["<svg onload=alert(1)>"], "a.png", { type: "image/png" }) }, 415],

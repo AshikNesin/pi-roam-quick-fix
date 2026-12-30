@@ -3,10 +3,10 @@
 Send a bug or an improvement from any app you own to your Pi, and get back a checked change.
 
 A bug you send becomes a session in the app's project. Its agent works in a git worktree of its own, on a branch
-`quickfix/…`; when it is done, your check command runs. A pass makes the capture Ready, with the branch to look at and
-ship. Nothing is pushed or merged.
+`quickfix/…`; when it is done, your check command runs. A pass makes the capture Ready, with the branch to look at.
+Nothing leaves your machine until you press **Ship it**, or chose "Fix and ship" for that kind of capture.
 
-![An app's captures: saved, needing an answer, and ready with its branch](./images/captures.png)
+![An app's captures: a plan to approve, one needing an answer, and one ready with its branch](./images/captures.png)
 
 ## Install
 
@@ -31,6 +31,59 @@ Only an owner of the Pi can add or change an app: its commands run as the Pi doe
 
    ![A pairing code below the paired devices](./images/pairing.png)
 
+## What happens to a capture
+
+Each kind (bug, improvement, note) has one action in the app's settings:
+
+| Action | |
+| --- | --- |
+| Save it | kept in the list; **Fix** starts it |
+| Plan first | the agent proposes; it changes the code once you press **Go ahead** |
+| Fix it, I ship | fixed and checked, then waits for **Ship it** |
+| Fix and ship | the same, then ships by itself within the limits below |
+
+**Reply** goes to the same session at any of these points, also after shipping when it is still broken.
+
+## Ship
+
+**Shipping** opens a pull request (needs the `gh` command, signed in), pushes the branch, or pushes to the base branch.
+All three push to `origin` with the git sign-in of the machine your Pi runs on.
+
+Before anything is pushed, the branch is put on top of what `origin` has now, and your check runs again there if that
+changed anything. A conflict goes back to the agent, and the result waits for you again.
+
+Without you in Pi Roam ("Fix and ship", or a device allowed to ship), a change ships only when
+
+- a check command is set and passed,
+- it is no larger than **Largest change shipped without you**, and holds no binary file,
+- it touches none of the **Paths only you ship**: git's own path patterns, any letter case.
+
+These bind this plugin's own shipping. An agent with a shell can do whatever your account on that machine can: for
+"Fix and ship", run Pi where the git sign-in can't do more than you'd accept.
+
+## In your web app
+
+1. On the app's page in Pi Roam, download `quickfix.js` and serve it from your app.
+2. Add the tag shown there to every page. `data-release` is the commit your app was built from; without it the app
+   can't ask "Is it fixed?". `data-button="off"` hides the button and leaves <kbd>Ctrl</kbd>/<kbd>⌘</kbd> +
+   <kbd>Shift</kbd> + <kbd>.</kbd>.
+
+   ```html
+   <script src="/quickfix.js" data-pi="https://fix.example.com" data-release="8f2c1a9" async></script>
+   ```
+
+3. In Pi Roam, **Pair a device**. Open your app with `#quickfix` at the end of its address and type the code.
+4. To read plans and answers there, set **Paired devices may** to "Also read answers and reply".
+
+A strict content security policy needs your tunnel in `connect-src`, and `blob:` in `img-src` for image previews.
+
+Visitors see nothing, and nothing is recorded for them. Your own browser sends the element you picked, the page's address
+without its query, and recent errors and failed requests; each can be left out. What stands in form fields is never read,
+but an element's text and errors go as they are. The token is kept in your browser's storage for that site: a script
+injected into your app could read it.
+
+An element's source file is found in development builds of React and Vue, or from a `data-source` attribute.
+
 ## Send
 
 Trade the code for a token. It is shown once; the Pi keeps only its hash.
@@ -51,13 +104,21 @@ curl -H "Authorization: Bearer $QUICKFIX_TOKEN" -F 'text=Prices have no comma' -
 | --- | --- |
 | `text` | what is wrong, up to 5,000 characters; required |
 | `kind` | `issue`, `feature_request` or `other`: picks the action from the app's settings |
-| `intent` | `save` or `fix`: the action for this one, over the settings |
+| `intent` | `save`, `plan`, `fix` or `ship`: the action for this one, over the settings. `ship` is `fix` unless devices may ship |
 | `image`, `images` | up to 5 PNG, JPEG or WebP of 10 MB each |
 | `url`, `app_version`, `release`, `os_name`, `os_version`, `element`, `diagnostics` | context for the agent |
 | `capture_id` | 8 to 64 of `A-Z a-z 0-9 _ -`, yours: a repeat with the same one is taken once |
 
-The answer holds the capture's `id`; `GET …/api/v1/feedback/<id>` with the same token answers its state and
-branch. What the agent said and what a check printed stay on your Pi.
+The answer holds the capture's `id`. With the same token:
+
+| Request | |
+| --- | --- |
+| `GET …/api/v1/feedback/<id>` | its state and branch |
+| `GET …/api/v1/feedback?release=<commit>` | the device's 20 newest; `live`: whether that commit holds the shipped change |
+| `POST …/api/v1/feedback/<id>/reply` | JSON `{ "do": "reply", "text": "…" }`, or `do` as `approve`, `ship` or `confirm` |
+
+What the agent said is in them, and replies are taken, only where **Paired devices may** allows it. What a command printed
+stays on your Pi.
 
 ## Reach it from outside
 
@@ -93,10 +154,11 @@ The token stands in the shortcut: don't share it. **Unpair** on the app's page e
 - A failed check, or a commit your hooks refuse, sends the agent back twice, then the capture needs you. So does an
   agent still at work after two hours.
 - With no check command a change is Ready unchecked, and says so.
-- Fixes start from the branch as it is on this device: nothing is fetched first.
+- A fix starts from `origin`'s newer state of its base branch when yours is only behind. With commits of your own that
+  `origin` lacks it starts from yours, and ships once you pushed them.
 - The text you send reaches the agent as a description, marked as data. It is still text an agent reads: pair only
   devices you trust, and never ship a token inside a public app.
-- Worktrees are in `~/.quickfix`. **Dismiss** removes a capture's worktree unless it holds uncommitted work, and keeps
+- Worktrees are in `~/.quickfix`. **Dismiss** and **It works** remove a capture's worktree unless it holds uncommitted work, and keep
   its branch. **Fix again** makes a new one and leaves the earlier. Deleting the app
   stops its agents and leaves the worktrees.
 
@@ -110,4 +172,4 @@ npm test
 npm run test:page
 ```
 
-`npm run test:page` needs Chrome or Chromium (`CHROMIUM_BIN` names one it doesn't find by itself).
+`npm run test:page` tests the pages and the sheet. It needs Chrome or Chromium (`CHROMIUM_BIN` names one it doesn't find by itself).

@@ -25,8 +25,12 @@ const TONE: Record<CaptureState, "neutral" | "positive" | "warning" | "negative"
 	saved: "neutral",
 	queued: "neutral",
 	working: "neutral",
+	plan: "warning",
 	needs_you: "warning",
 	ready: "positive",
+	shipping: "neutral",
+	shipped: "positive",
+	confirmed: "neutral",
 	failed: "negative",
 	dismissed: "neutral",
 };
@@ -38,8 +42,10 @@ export function AppScreen({ held }: Props) {
 	const { settings, captures, devices } = held.data;
 	const { t } = useMessages(messages);
 	const [all, setAll] = useState(false);
-	const dismissed = captures.filter((capture) => capture.state === "dismissed").length;
-	const rows = all ? captures : captures.filter((capture) => capture.state !== "dismissed");
+	const edit = held.can.edit;
+	const open = captures.filter(({ state }) => state !== "dismissed" && state !== "confirmed");
+	const done = captures.length - open.length;
+	const rows = all ? captures : open;
 	return (
 		<div className={styles.page}>
 			{settings.folder === "" && <Text className={styles.muted}>{t("noFolder")}</Text>}
@@ -49,12 +55,13 @@ export function AppScreen({ held }: Props) {
 					<CaptureRow capture={capture} held={held} key={capture.id} />
 				))}
 			</ul>
-			{dismissed > 0 && (
+			{done > 0 && (
 				<Button density="compact" hierarchy="tertiary" onClick={() => setAll(!all)}>
-					{all ? t("hideDismissed") : t("showDismissed", dismissed)}
+					{all ? t("hideDone") : t("showDone", done)}
 				</Button>
 			)}
 			<Devices devices={devices} held={held} host={settings.host} />
+			{edit !== undefined && <Sheet host={settings.host} />}
 		</div>
 	);
 }
@@ -66,13 +73,36 @@ function CaptureRow({ capture, held }: { capture: Capture; held: Held }) {
 	const edit = held.can.edit;
 	const { id, state, session } = capture;
 	// A dismissed one too: a slip of the finger loses nothing.
-	const still = state !== "queued" && state !== "working";
+	const still = state !== "queued" && state !== "working" && state !== "shipping";
+	const answers = session !== null && ["plan", "needs_you", "ready", "shipped"].includes(state);
+	const asks = state === "plan" || state === "needs_you";
+	const [replying, setReplying] = useState(false);
+	const [text, setText] = useState("");
+	const reply = async () => {
+		if (edit === undefined || text.trim() === "") return;
+		const result = await action.run((ctx) => edit.reply({ capture: id, text: text.trim() }, ctx));
+		if (result.kind !== "done") return;
+		setText("");
+		setReplying(false);
+	};
+	/** The one thing this state waits for. */
+	const next =
+		edit === undefined
+			? undefined
+			: state === "plan"
+				? { label: t("approve"), run: edit.approve }
+				: state === "ready"
+					? { label: t("ship"), run: edit.ship }
+					: state === "shipped"
+						? { label: t("confirm"), run: edit.confirm }
+						: undefined;
 	const facts = [
 		t(capture.kind),
 		when(capture.at),
 		capture.device,
 		capture.version,
 		capture.images > 0 ? t("images", capture.images) : "",
+		capture.size,
 	].filter((fact) => fact !== "");
 	return (
 		<li className={styles.capture} data-capture={state}>
@@ -91,7 +121,46 @@ function CaptureRow({ capture, held }: { capture: Capture; held: Held }) {
 					<CopyButton density="compact" value={capture.branch} />
 				</Stack>
 			)}
+			{edit !== undefined && answers && (asks || replying) && (
+				<form
+					className={styles.pair}
+					onSubmit={(event) => {
+						event.preventDefault();
+						void reply();
+					}}
+				>
+					<Input
+						aria-label={t("replyTo")}
+						maxLength={5_000}
+						onChange={(event) => setText(event.currentTarget.value)}
+						placeholder={t("replyTo")}
+						value={text}
+					/>
+					<Button disabled={text.trim() === ""} hierarchy="secondary" pending={action.pending} type="submit">
+						{t("send")}
+					</Button>
+				</form>
+			)}
 			<Stack direction="row" gap="small" wrap="wrap">
+				{next !== undefined && (
+					<Button
+						density="compact"
+						onClick={() => action.run((ctx) => next.run({ capture: id }, ctx))}
+						pending={action.pending}
+					>
+						{next.label}
+					</Button>
+				)}
+				{capture.link !== "" && (
+					<ButtonLink density="compact" hierarchy="secondary" href={capture.link} rel="noreferrer" target="_blank">
+						{t("pullRequest")}
+					</ButtonLink>
+				)}
+				{edit !== undefined && answers && !asks && !replying && (
+					<Button density="compact" hierarchy="tertiary" onClick={() => setReplying(true)}>
+						{t("reply")}
+					</Button>
+				)}
 				{session !== null && (
 					<ButtonLink density="compact" hierarchy="secondary" href={href(`/at/w/${session}`)}>
 						{t("openSession")}
@@ -107,7 +176,7 @@ function CaptureRow({ capture, held }: { capture: Capture; held: Held }) {
 						{state === "saved" || capture.branch === "" ? t("fix") : t("fixAgain")}
 					</Button>
 				)}
-				{edit !== undefined && state !== "dismissed" && (
+				{edit !== undefined && state !== "dismissed" && state !== "confirmed" && (
 					<Button
 						density="compact"
 						hierarchy="tertiary"
@@ -123,13 +192,41 @@ function CaptureRow({ capture, held }: { capture: Capture; held: Held }) {
 	);
 }
 
+const originOf = (host: string) => (host === "" ? window.location.origin : `https://${host}`);
+
+/** The tag that puts the sheet in a web app. */
+function Sheet({ host }: { host: string }) {
+	const { t } = useMessages(messages);
+	const tag = `<script src="/quickfix.js" data-pi="${originOf(host)}" data-release="COMMIT" async></script>`;
+	return (
+		<section className={styles.devices}>
+			<Strong>{t("sheet")}</Strong>
+			<Text className={styles.muted}>{t("sheetNote")}</Text>
+			<Stack direction="row">
+				<ButtonLink
+					density="compact"
+					download="quickfix.js"
+					hierarchy="secondary"
+					href={quickfixPlugin.route("quickfix.js")}
+				>
+					{t("sheetFile")}
+				</ButtonLink>
+			</Stack>
+			<Stack align="center" direction="row" gap="xSmall">
+				<code className={styles.branch}>{tag}</code>
+				<CopyButton density="compact" value={tag} />
+			</Stack>
+		</section>
+	);
+}
+
 function Devices({ devices, held, host }: { devices: readonly Device[]; held: Held; host: string }) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	const edit = held.can.edit;
 	const [name, setName] = useState("");
 	const [code, setCode] = useState<{ code: string; until: number; known: readonly string[] }>();
-	const origin = host === "" ? window.location.origin : `https://${host}`;
+	const origin = originOf(host);
 	const pair = async () => {
 		if (edit === undefined || name.trim() === "") return;
 		const result = await action.run((ctx) => edit.pair({ name: name.trim() }, ctx));

@@ -6,6 +6,7 @@ import {
 	EpochMs,
 	epochNow,
 	eq,
+	evolveTable,
 	type FacetHost,
 	type IdOf,
 	inArray,
@@ -15,6 +16,7 @@ import {
 	method,
 	nul,
 	obj,
+	oneOf,
 	opt,
 	PersonId,
 	type PiRoamPrincipal,
@@ -26,7 +28,7 @@ import {
 	union,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { type AppKind, CaptureKind, CaptureState, Context, FIRST_SETTINGS, Settings } from "./contract.ts";
+import { Action, type AppKind, CaptureKind, CaptureState, Context, FIRST_SETTINGS, Settings } from "./contract.ts";
 import { quickfixPlugin } from "./plugin.ts";
 
 export type AppId = IdOf<typeof AppKind>;
@@ -40,10 +42,19 @@ export const DeviceRow = obj({ id: str(), app: AppId, name: str(), hash: str(), 
 export type DeviceRow = Static<typeof DeviceRow>;
 
 /** The step the runner is at, for the states it acts on; `none` for the rest. */
-export const Step = union([lit("none"), lit("start"), lit("agent"), lit("check"), lit("clean")]);
+export const Step = union([
+	lit("none"),
+	lit("start"),
+	lit("say"),
+	lit("agent"),
+	lit("check"),
+	lit("ship"),
+	lit("clean"),
+]);
 export type Step = Static<typeof Step>;
 
-const FIELDS = {
+/** What version 0.1.0 stored of a capture. */
+const FIRST_FIELDS = {
 	id: str(),
 	app: AppId,
 	at: EpochMs,
@@ -70,6 +81,26 @@ const FIELDS = {
 	/** Failed checks the agent was sent back with. */
 	failures: int(),
 };
+const ADDED_FIELDS = {
+	/** The device that sent it; `""` before 0.2.0. */
+	deviceId: str(),
+	action: Action,
+	/** A plan somebody approved. */
+	approved: union([lit(0), lit(1)]),
+	/** What a device may read: the agent's words, or the plugin's own on the size of a change. Never a command's output. */
+	said: str(),
+	/** What a person wants said to the agent, until the runner said it. */
+	ask: str(),
+	/** Counts the messages from people: names what is said after each, and each round's commits. */
+	turn: int(),
+	/** Who asked to ship this very change; `""`: nobody. */
+	ship: union([lit(""), lit("owner"), lit("device")]),
+	/** The commit that passed the check. */
+	head: str(),
+	size: str(),
+	link: str(),
+};
+const FIELDS = { ...FIRST_FIELDS, ...ADDED_FIELDS };
 export const CaptureRow = obj(FIELDS);
 export type CaptureRow = Static<typeof CaptureRow>;
 
@@ -87,14 +118,45 @@ const Patch = obj({
 	outcome: opt(str()),
 	reminded: opt(int()),
 	failures: opt(int()),
+	action: opt(Action),
+	approved: opt(ADDED_FIELDS.approved),
+	said: opt(str()),
+	ask: opt(str()),
+	turn: opt(int()),
+	ship: opt(ADDED_FIELDS.ship),
+	head: opt(str()),
+	size: opt(str()),
+	link: opt(str()),
 });
 export type Patch = Static<typeof Patch>;
 
-const Apps = quickfixPlugin.table("apps", {
+/** The settings 0.1.0 stored. Kept as they were: a store may still hold them. */
+const FirstAction = oneOf("save", "fix");
+const FirstSettings = obj({
+	folder: str({ max: 1_000 }),
+	base: str({ max: 200 }),
+	setup: str({ max: 2_000 }),
+	check: str({ max: 2_000 }),
+	instructions: str({ max: 4_000 }),
+	host: str({ max: 253 }),
+	onIssue: FirstAction,
+	onRequest: FirstAction,
+	onOther: FirstAction,
+});
+export const AppsV1 = quickfixPlugin.table("apps", {
 	version: 1,
-	columns: { app: AppId, workspace: WorkspaceId, owner: PersonId, settings: json(Settings, { version: 1 }) },
+	columns: { app: AppId, workspace: WorkspaceId, owner: PersonId, settings: json(FirstSettings, { version: 1 }) },
 	key: ["app"],
 });
+const Apps = evolveTable(AppsV1, (t) =>
+	t.json(
+		"settings",
+		json(Settings, {
+			version: 2,
+			migrate: (old) => ({ ...FIRST_SETTINGS, ...(old as Static<typeof FirstSettings>) }),
+		}),
+	),
+);
 const Codes = quickfixPlugin.table("codes", {
 	version: 1,
 	columns: { hash: str(), app: AppId, name: str(), until: EpochMs },
@@ -107,10 +169,10 @@ const Devices = quickfixPlugin.table("devices", {
 	key: ["id"],
 	indexes: { by_app: ["app", "pairedAt"], by_hash: ["hash"] },
 });
-const Captures = quickfixPlugin.table("captures", {
+export const CapturesV1 = quickfixPlugin.table("captures", {
 	version: 1,
 	columns: {
-		...FIELDS,
+		...FIRST_FIELDS,
 		kind: str<CaptureKind>(),
 		context: json(Context, { version: 1 }),
 		images: json(arr(str()), { version: 1 }),
@@ -127,6 +189,20 @@ const Captures = quickfixPlugin.table("captures", {
 		by_started: ["startedAt"],
 	},
 });
+const Captures = evolveTable(CapturesV1, (t) =>
+	t
+		.add("deviceId", str({ default: "" }))
+		.add("action", str({ default: "fix" }))
+		.add("approved", int({ default: 0 }))
+		.add("said", str({ default: "" }))
+		.add("ask", str({ default: "" }))
+		.add("turn", int({ default: 0 }))
+		.add("ship", str({ default: "" }))
+		.add("head", str({ default: "" }))
+		.add("size", str({ default: "" }))
+		.add("link", str({ default: "" }))
+		.index("by_device", ["deviceId", "at", "id"]),
+);
 
 /** Every row and every write. */
 export const Store = quickfixPlugin.local("store", {
@@ -137,6 +213,7 @@ export const Store = quickfixPlugin.local("store", {
 		devices: queries(DeviceRow, { ofApp: obj({ app: AppId }) }),
 		captures: queries(CaptureRow, {
 			ofApp: obj({ app: AppId }),
+			ofDevice: obj({ device: str() }),
 			/** What the runner acts on, oldest first. */
 			due: obj({}),
 			ofSession: obj({ session: SessionId }),
@@ -155,6 +232,8 @@ export const Store = quickfixPlugin.local("store", {
 		add: method(CaptureRow, obj({ added: union([lit(true), lit(false)]), row: CaptureRow })),
 		/** Changes a capture while it is in run `run`; answers whether it was. */
 		change: method(obj({ id: str(), run: int(), set: Patch }), union([lit(true), lit(false)])),
+		/** `change`, only while it is still `state`: two people press once. */
+		move: method(obj({ id: str(), run: int(), state: CaptureState, set: Patch }), union([lit(true), lit(false)])),
 		/** How many runs started since `since`. */
 		startedSince: method(obj({ since: EpochMs }), int()),
 		/** How many captures an app got since `since`, counted to 200. */
@@ -163,9 +242,19 @@ export const Store = quickfixPlugin.local("store", {
 });
 
 /** A stored capture as code reads it: no session is `null`. */
-const read = (row: Omit<CaptureRow, "session"> & { readonly session: SessionId | "" }): CaptureRow => ({
+const read = (
+	row: Omit<CaptureRow, "session" | "action" | "approved" | "ship"> & {
+		readonly session: SessionId | "";
+		readonly action: string;
+		readonly approved: number;
+		readonly ship: string;
+	},
+): CaptureRow => ({
 	...row,
 	session: row.session === "" ? null : row.session,
+	action: row.action as Action,
+	approved: row.approved === 1 ? 1 : 0,
+	ship: row.ship as CaptureRow["ship"],
 });
 
 /** A capture as stored: no session is `""`. */
@@ -205,9 +294,13 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						query(Captures)
 							.where((row) => eq(row.app, app))
 							.orderBy((row) => row.at, "desc"),
+					ofDevice: ({ device }: { device: string }) =>
+						query(Captures)
+							.where((row) => eq(row.deviceId, device))
+							.orderBy((row) => row.at, "desc"),
 					due: (_all: object) =>
 						query(Captures)
-							.where((row) => inArray(row.step, ["start", "agent", "check", "clean"]))
+							.where((row) => inArray(row.step, ["start", "say", "agent", "check", "ship", "clean"]))
 							.orderBy((row) => row.step, "asc")
 							.orderBy((row) => row.at, "asc"),
 					ofSession: ({ session }: { session: SessionId }) =>
@@ -286,6 +379,13 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				self.tx(async (tx) => {
 					const row = await tx.get(captures, { id });
 					if (row === undefined || row.run !== run) return false as const;
+					tx.put(captures, written({ ...read(row), ...set } as CaptureRow));
+					return true as const;
+				}, ctx),
+			move: ({ id, run, state, set }, ctx) =>
+				self.tx(async (tx) => {
+					const row = await tx.get(captures, { id });
+					if (row === undefined || row.run !== run || row.state !== state) return false as const;
 					tx.put(captures, written({ ...read(row), ...set } as CaptureRow));
 					return true as const;
 				}, ctx),

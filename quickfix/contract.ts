@@ -25,15 +25,44 @@ import { quickfixPlugin } from "./plugin.ts";
 export const CaptureKind = oneOf("issue", "feature_request", "other");
 export type CaptureKind = Static<typeof CaptureKind>;
 
-/** What happens to a capture: kept in the list, or worked on until its branch passes the checks. */
-export const Action = oneOf("save", "fix");
+/**
+ * What happens to a capture: kept in the list; planned, with nothing changed until you say go; worked on until its
+ * branch passes the checks; or that, then shipped too while it is within the app's limits.
+ */
+export const Action = oneOf("save", "plan", "fix", "ship");
 export type Action = Static<typeof Action>;
 
 /** Where a capture stands. */
-export const CaptureState = oneOf("saved", "queued", "working", "needs_you", "ready", "failed", "dismissed");
+export const CaptureState = oneOf(
+	"saved",
+	"queued",
+	"working",
+	"plan",
+	"needs_you",
+	"ready",
+	"shipping",
+	"shipped",
+	"confirmed",
+	"failed",
+	"dismissed",
+);
 export type CaptureState = Static<typeof CaptureState>;
 
-/** An app's settings. `folder`: its repository on This device. An empty command is not run. */
+/** What shipping does: opens a pull request, pushes the branch alone, or pushes the change to the base branch. */
+export const ShipBy = oneOf("pull", "branch", "base");
+export type ShipBy = Static<typeof ShipBy>;
+
+/**
+ * What a paired device may do. `send`: send, and read where its captures stand. `talk`: also read what the agent told
+ * you, answer it and approve a plan. `ship`: also ship a change within the limits.
+ */
+export const Devices = oneOf("send", "talk", "ship");
+export type Devices = Static<typeof Devices>;
+
+/**
+ * An app's settings. `folder`: its repository on This device. An empty command is not run. `maxLines` and `protect`
+ * (paths, one a line, as git reads them) bound what ships without you on this Pi.
+ */
 export const Settings = obj({
 	folder: str({ max: 1_000 }),
 	base: str({ max: 200 }),
@@ -44,10 +73,14 @@ export const Settings = obj({
 	onIssue: Action,
 	onRequest: Action,
 	onOther: Action,
+	shipBy: ShipBy,
+	maxLines: int({ min: 1, max: 10_000 }),
+	protect: str({ max: 4_000 }),
+	devices: Devices,
 });
 export type Settings = Static<typeof Settings>;
 
-/** What an app starts with: bugs are fixed, everything else is kept for you. */
+/** What an app starts with: bugs are fixed, improvements planned, notes kept, and nothing ships by itself. */
 export const FIRST_SETTINGS: Settings = {
 	folder: "",
 	base: "",
@@ -56,8 +89,13 @@ export const FIRST_SETTINGS: Settings = {
 	instructions: "",
 	host: "",
 	onIssue: "fix",
-	onRequest: "save",
+	onRequest: "plan",
 	onOther: "save",
+	shipBy: "pull",
+	maxLines: 20,
+	// What runs the checks, deploys, or changes stored data.
+	protect: [".github", "package.json", "*lock*", "*migrations*", "*auth*", ".env*"].join("\n"),
+	devices: "send",
 };
 
 /** A paired device as people see it: never its token. */
@@ -78,6 +116,10 @@ export const Capture = obj({
 	/** What the agent said, or why it stopped. */
 	note: str(),
 	branch: str(),
+	/** How large the change is, such as `2 files, 14 lines`. */
+	size: str(),
+	/** The pull request it shipped in. */
+	link: str(),
 	session: union([SessionId, nul()]),
 });
 export type Capture = Static<typeof Capture>;
@@ -90,7 +132,7 @@ export const AppView = quickfixPlugin.view("app");
 
 /** An app that sends to this Pi. */
 export const AppKind = quickfixPlugin.thing("app", {
-	version: 1,
+	version: 2,
 	make: { atLeast: admin, for: "people" },
 	state: { settings: Settings, devices: arr(Device), captures: arr(Capture) },
 	methods: {
@@ -102,6 +144,14 @@ export const AppKind = quickfixPlugin.thing("app", {
 		unpair: method(obj({ device: str() })),
 		/** Starts (or starts again) work on a capture. */
 		fix: method(obj({ capture: str() })),
+		/** Answers the agent, or asks it for more, in the capture's own session. */
+		reply: method(obj({ capture: str(), text: str({ min: 1, max: 5_000 }) })),
+		/** Lets the agent make the change it planned. */
+		approve: method(obj({ capture: str() })),
+		/** Ships a ready change, whatever its size. */
+		ship: method(obj({ capture: str() })),
+		/** The shipped change works: the capture is over. */
+		confirm: method(obj({ capture: str() })),
 		/** Closes a capture: stops its agent. Its branch stays. */
 		dismiss: method(obj({ capture: str() })),
 	},
@@ -115,19 +165,19 @@ export const AppKind = quickfixPlugin.thing("app", {
 		edit: {
 			label: messages.message("tickEdit"),
 			for: "people",
-			gives: ["read", "configure", "pair", "unpair", "fix", "dismiss"],
+			gives: ["read", "configure", "pair", "unpair", "fix", "reply", "approve", "ship", "confirm", "dismiss"],
 			atLeast: admin,
 		},
 	},
 });
 
-/** How an agent's report reads: done, or it can't go on without you. */
-export const Outcome = oneOf("ready", "question", "cannot");
+/** How an agent's report reads: done, a plan to approve, or it can't go on without you. */
+export const Outcome = oneOf("ready", "plan", "question", "cannot");
 export type Outcome = Static<typeof Outcome>;
 
 /** Takes a session's agent's report; the server knows which session calls. */
 export const Reports = quickfixPlugin.remote("reports", {
-	version: 1,
+	version: 2,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),

@@ -1,5 +1,5 @@
-// What senders reach: pairing, sending a capture, asking how it stands. The token names the device and its app; nothing
-// in a message widens what happens to it. The fields and answers are FeedbackBee's, so its SDKs send here.
+// What senders reach: the in-app sheet's script to download, pairing, sending a capture, asking how it stands, answering its agent.
+// The token names the device and its app; what a device may do is the app's setting, and nothing in a message widens it. The fields and answers are FeedbackBee's, so its SDKs send here.
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -7,6 +7,7 @@ import {
 	contribute,
 	epochNow,
 	type FacetHost,
+	type JsonValue,
 	type PiRoamPrincipal,
 	reportError,
 	uuidv7,
@@ -20,8 +21,11 @@ import {
 	ServerRuntime,
 } from "@earendil-works/pi-roam/v1/server";
 import type { Action, CaptureKind, Context, Settings } from "./contract.ts";
+import { approved, confirmed, replied, shipped } from "./moves.ts";
 import { quickfixPlugin } from "./plugin.ts";
+import type { Place } from "./runner.ts";
 import { type CaptureRow, type DeviceRow, Store } from "./store.ts";
+import { WIDGET } from "./widget.ts";
 
 const MIB = 1024 * 1024;
 const TEXT_MAX = 5_000;
@@ -33,6 +37,10 @@ const BODY_MAX = IMAGES_MAX * IMAGE_MAX + MIB;
 const CONTEXT_MAX = { url: 2_000, version: 100, os: 100, element: 4_000, diagnostics: 32_000 } as const;
 /** A device's sends; an app's captures in a day. A lost token fills no disk. */
 const SENDS_A_MINUTE = 60;
+/** What a sheet that is open asks, with room for a few tabs. */
+const READS_A_MINUTE = 240;
+/** The captures a device reads back. */
+const RECENT = 20;
 const A_DAY = 200;
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -70,7 +78,7 @@ class Refusal extends Error {
 	}
 }
 
-const answer = (status: number, data: Record<string, string | number | null>): HttpResponse => ({
+const answer = (status: number, data: JsonValue): HttpResponse => ({
 	kind: "json",
 	status,
 	headers: CORS,
@@ -159,12 +167,21 @@ function kindOf(form: FormData): CaptureKind {
 	throw new Refusal(400, "VALIDATION_ERROR", "kind is issue, feature_request or other.");
 }
 
+const usually = (settings: Settings): Record<CaptureKind, Action> => ({
+	issue: settings.onIssue,
+	feature_request: settings.onRequest,
+	other: settings.onOther,
+});
+
 /** What happens: the app's setting for its kind, unless the sender asked for another this version knows. */
 function actionOf(form: FormData, kind: CaptureKind, settings: Settings): Action {
 	const intent = field(form, "intent");
-	if (intent === "save" || intent === "fix") return intent;
-	if (intent !== "") throw new Refusal(400, "VALIDATION_ERROR", "intent is save or fix.");
-	return kind === "issue" ? settings.onIssue : kind === "feature_request" ? settings.onRequest : settings.onOther;
+	const usual = usually(settings)[kind];
+	if (intent === "") return usual;
+	if (intent === "save" || intent === "plan" || intent === "fix") return intent;
+	if (intent !== "ship") throw new Refusal(400, "VALIDATION_ERROR", "intent is save, plan, fix or ship.");
+	// As far as a device may go: the change waits for you, ready.
+	return settings.devices === "ship" || usual === "ship" ? "ship" : "fix";
 }
 
 /** The capture's id: the sender's own (so a retry is one capture), else a new one. */
@@ -178,18 +195,37 @@ function idOf(form: FormData, device: DeviceRow): string {
 	return hashToken(`${device.id}:${given}`).slice(0, 32);
 }
 
-/** What a device reads back: where its capture stands. The agent's words and a check's output stay on the Pi. */
-const said = ({ id, state, branch }: CaptureRow) => ({ id, state, branch: branch === "" ? null : branch });
+/**
+ * What a device reads back: where its capture stands, and, where the app lets devices talk, what the agent said. What a
+ * command printed stays on the Pi always.
+ */
+const said = (row: CaptureRow, settings: Settings) => ({
+	id: row.id,
+	state: row.state,
+	branch: row.branch === "" ? null : row.branch,
+	...(settings.devices === "send"
+		? {}
+		: { message: row.said, size: row.size, link: row.link === "" ? null : row.link }),
+});
 
 /** Where captures' images wait on this Pi. */
 export const imagesDir = (dataDir: string, capture: string) => join(dataDir, "quickfix", "images", capture);
 
 /** Contributes the routes. */
-export function serveIntake(host: FacetHost<PiRoamPrincipal>): void {
+export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): void {
 	contribute(host, quickfixPlugin.id("intake"), (self) => {
 		const store = self.get(Store, {});
 		const runtime = self.registry(ServerRuntime);
 		const limits = new Map<string, () => void>();
+		const limited = (what: string, most: number) => {
+			if (!limits.has(what)) limits.set(what, limiter(most));
+			limits.get(what)!();
+		};
+		const appOf = async (device: DeviceRow, ctx: Ctx) => {
+			const app = (await store.apps.one.page({ app: device.app }, 1, ctx)).items[0];
+			if (app === undefined) throw new Refusal(404, "NOT_FOUND", "This app is gone.");
+			return app;
+		};
 
 		const deviceOf = async (request: HttpRequest, ctx: Ctx): Promise<DeviceRow> => {
 			const token = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
@@ -212,10 +248,8 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>): void {
 		const send = async (request: HttpRequest, ctx: Ctx): Promise<HttpResponse> => {
 			// Who it is comes before its body: a stranger's images are never read.
 			const device = await deviceOf(request, ctx);
-			if (!limits.has(device.id)) limits.set(device.id, limiter(SENDS_A_MINUTE));
-			limits.get(device.id)!();
-			const app = (await store.apps.one.page({ app: device.app }, 1, ctx)).items[0];
-			if (app === undefined) throw new Refusal(404, "NOT_FOUND", "This app is gone.");
+			limited(device.id, SENDS_A_MINUTE);
+			const app = await appOf(device, ctx);
 			const form = await formOf(request);
 			const text = field(form, "text");
 			if (text === "" || text.length > TEXT_MAX) {
@@ -225,7 +259,7 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>): void {
 			const action = actionOf(form, kind, app.settings);
 			const id = idOf(form, device);
 			const known = await store.capture({ id }, ctx);
-			if (known !== null) return answer(200, said(known));
+			if (known !== null) return answer(200, said(known, app.settings));
 			const since = (epochNow() - DAY_MS) as CaptureRow["at"];
 			if ((await store.sentSince({ app: device.app, since }, ctx)) >= A_DAY)
 				throw new Refusal(429, "RATE_LIMITED", `At most ${A_DAY} captures a day.`);
@@ -247,9 +281,19 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>): void {
 					text,
 					context: contextOf(form),
 					device: device.name,
+					deviceId: device.id,
+					action,
+					approved: 0,
+					said: "",
+					ask: "",
+					turn: 0,
+					ship: "",
+					head: "",
+					size: "",
+					link: "",
 					images: names,
-					state: action === "fix" ? "queued" : "saved",
-					step: action === "fix" ? "start" : "none",
+					state: action === "save" ? "saved" : "queued",
+					step: action === "save" ? "none" : "start",
 					note: "",
 					branch: "",
 					worktree: "",
@@ -263,15 +307,78 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>): void {
 				},
 				ctx,
 			);
-			return answer(added ? 201 : 200, said(row));
+			return answer(added ? 201 : 200, said(row, app.settings));
 		};
 
 		const status = async (request: HttpRequest, ctx: Ctx): Promise<HttpResponse> => {
 			const device = await deviceOf(request, ctx);
 			const row = await store.capture({ id: request.params.id ?? "" }, ctx);
 			if (row === null || row.app !== device.app) throw new Refusal(404, "NOT_FOUND", "No such capture.");
-			return answer(200, said(row));
+			return answer(200, said(row, (await appOf(device, ctx)).settings));
 		};
+
+		/** What the sheet draws: what this device may do, and its own newest captures. */
+		const recent = async (request: HttpRequest, ctx: Ctx): Promise<HttpResponse> => {
+			const device = await deviceOf(request, ctx);
+			limited(`${device.id} reads`, READS_A_MINUTE);
+			const { settings } = await appOf(device, ctx);
+			const asked = request.query.get("release") ?? "";
+			const release = /^[0-9a-f]{7,40}$/i.test(asked) ? asked : undefined;
+			const { items } = await store.captures.ofDevice.page({ device: device.id }, RECENT, ctx);
+			const captures = await Promise.all(
+				items.map(async (row) => ({
+					...said(row, settings),
+					text: row.text,
+					kind: row.kind,
+					at: row.at,
+					// Whether the app that asks runs the change already.
+					live: release !== undefined && row.state === "shipped" && (await place.live(row, release, ctx)),
+				})),
+			);
+			return answer(200, { devices: settings.devices, usually: usually(settings), captures });
+		};
+
+		/** A person's answer, go-ahead, ship or "it works", from the device that sent the capture. */
+		const reply = async (request: HttpRequest, ctx: Ctx): Promise<HttpResponse> => {
+			const device = await deviceOf(request, ctx);
+			limited(device.id, SENDS_A_MINUTE);
+			const { settings } = await appOf(device, ctx);
+			const body = (await request.json(32_768)) as { do?: unknown; text?: unknown } | null;
+			const row = await store.capture({ id: request.params.id ?? "" }, ctx);
+			if (row === null || row.deviceId !== device.id) throw new Refusal(404, "NOT_FOUND", "No such capture.");
+			const text = typeof body?.text === "string" ? body.text.trim() : "";
+			const what = body?.do;
+			if (what !== "reply" && what !== "approve" && what !== "ship" && what !== "confirm") {
+				throw new Refusal(400, "VALIDATION_ERROR", "do is reply, approve, ship or confirm.");
+			}
+			if (what === "reply" && (text === "" || text.length > TEXT_MAX)) {
+				throw new Refusal(400, "VALIDATION_ERROR", `text is 1 to ${TEXT_MAX} characters.`);
+			}
+			if (settings.devices === "send" || (what === "ship" && settings.devices !== "ship")) {
+				throw new Refusal(403, "FORBIDDEN", "This app's settings leave that to Pi Roam.");
+			}
+			const set = {
+				reply: () => replied(row, text),
+				approve: () => approved(row),
+				ship: () => shipped(row, "device"),
+				confirm: () => confirmed(row),
+			}[what]();
+			if (set === undefined || !(await store.move({ id: row.id, run: row.run, state: row.state, set }, ctx))) {
+				throw new Refusal(409, "CONFLICT", "The capture has moved on.");
+			}
+			return answer(200, said({ ...row, ...set } as CaptureRow, settings));
+		};
+
+		const script = Buffer.from(WIDGET);
+		const widget = async (): Promise<HttpResponse> => ({
+			kind: "bytes",
+			mime: "text/javascript; charset=utf-8",
+			size: script.length,
+			read: async (offset, length) => script.subarray(offset, offset + length),
+			// Saved into the app: Pi gives no file to another site's page.
+			download: "quickfix.js",
+			headers: { "Cache-Control": "no-cache" },
+		});
 
 		/** A route any origin reaches, anonymous to Pi: its token is the only thing that lets it in. */
 		const open = (handle: (request: HttpRequest, ctx: Ctx) => Promise<HttpResponse>) => ({
@@ -297,9 +404,13 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>): void {
 			[`POST ${at("api/v1/pair")}`]: open(pair),
 			[`OPTIONS ${at("api/v1/pair")}`]: preflight,
 			[`POST ${at("api/v1/feedback")}`]: open(send),
+			[`GET ${at("api/v1/feedback")}`]: open(recent),
 			[`OPTIONS ${at("api/v1/feedback")}`]: preflight,
 			[`GET ${at("api/v1/feedback/:id")}`]: open(status),
 			[`OPTIONS ${at("api/v1/feedback/:id")}`]: preflight,
+			[`POST ${at("api/v1/feedback/:id/reply")}`]: open(reply),
+			[`OPTIONS ${at("api/v1/feedback/:id/reply")}`]: preflight,
+			[`GET ${at("quickfix.js")}`]: open(widget),
 		};
 		self.contribute(Http, { routes });
 	});

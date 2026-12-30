@@ -1,9 +1,15 @@
 # Quick fix for Pi Roam
 
 Send a bug or an improvement from any app you own to your [Pi](https://pi.dev/roam), and get back a checked change: a
-branch that passes your check command, ready for you to ship.
+branch that passes your check command, shipped when you say so.
 
-![The captures of an app: an improvement saved, a bug whose agent asks a question, and a bug fixed on a branch](./quickfix/images/captures.png)
+Point at what is wrong in your own web app:
+
+![A web shop with the Quick fix sheet open: the picked total, what is wrong with it, and what should happen](./quickfix/images/sheet.png)
+
+Then follow, answer and ship it there or in Pi Roam:
+
+![The captures of an app: a plan to approve, a bug whose agent asks a question, and a bug fixed on a branch](./quickfix/images/captures.png)
 
 The same list on a phone:
 
@@ -16,10 +22,11 @@ git clone https://github.com/AshikNesin/pi-roam-quick-fix
 pi-roam plugin install "$PWD/pi-roam-quick-fix"
 ```
 
-Setting up an app, sending with `curl` or an iPhone Shortcut, the tunnel and the limits:
+Setting up an app, the sheet for web apps, sending with `curl` or an iPhone Shortcut, shipping, the tunnel and the
+limits:
 [quickfix/README.md](./quickfix/README.md).
 
-This is the first step: saving captures and "Fix, I ship". Planning improvements and shipping by itself aren't built.
-It is tested on a real Pi Roam 1.12.0 server with a scripted model.
+It is tested on a real Pi Roam 1.12.0 server with a scripted model. Native mobile SDKs, reports from strangers and
+FeedbackBee as a source aren't built.
 
 MIT licensed.
