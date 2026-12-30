@@ -22,10 +22,20 @@ The same list on a phone:
 
 ## Install
 
+You need [Pi Roam](https://pi.dev/roam) 1.12 or newer. On macOS and Linux:
+
 ```sh
-git clone https://github.com/AshikNesin/pi-roam-quick-fix
-pi-roam plugin install "$PWD/pi-roam-quick-fix"
+curl -fsSL https://pi.dev/roam/install.sh | sh
 ```
+
+Start it with `pi-roam`, open the link it prints and pick a model provider. Then add Quick fix:
+
+```sh
+pi-roam plugin install git:github.com/AshikNesin/pi-roam-quick-fix
+```
+
+Or without a terminal, such as with the macOS app: search for **Plugins** in Pi Roam, press **Add plugin** and paste
+`git:github.com/AshikNesin/pi-roam-quick-fix`.
 
 Setting up an app, the sheet for web apps, sending with `curl` or an iPhone Shortcut, shipping, the tunnel and the
 limits:
