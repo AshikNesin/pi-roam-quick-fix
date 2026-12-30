@@ -1,6 +1,6 @@
 {
 	"name": "pi-roam-quick-fix",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"description": "Send a bug or an improvement from any app you own to your Pi, and get back a checked change.",
 	"keywords": [
 		"pi-roam-plugin"
@@ -27,6 +27,7 @@
 	"scripts": {
 		"format": "biome check --write .",
 		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
+		"sheet": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register quickfix/test/write-sheet.ts",
 		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"quickfix/test/*.test.ts\"",
 		"test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --test-force-exit \"quickfix/test/*.test.tsx\" quickfix/test/sheet.browser.ts"
 	},

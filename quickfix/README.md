@@ -75,19 +75,29 @@ These bind this plugin's own shipping. An agent with a shell can do whatever you
 
 ## In your web app
 
-1. On the app's page in Pi Roam, download `quickfix.js` and serve it from your app.
-2. Add the tag shown there to every page. `data-release` is the commit your app was built from; without it the app
-   can't ask "Is it fixed?". `data-button="off"` hides the button and leaves <kbd>Ctrl</kbd>/<kbd>⌘</kbd> +
-   <kbd>Shift</kbd> + <kbd>.</kbd>.
+1. Add this tag to every page:
 
    ```html
-   <script src="/quickfix.js" data-pi="https://fix.example.com" data-release="8f2c1a9" async></script>
+   <script src="https://cdn.jsdelivr.net/gh/AshikNesin/pi-roam-quick-fix@0.3.0/quickfix.js" async></script>
    ```
 
-3. In Pi Roam, **Pair a device**. Open your app with `#quickfix` at the end of its address and type the code.
-4. To read plans and answers there, set **Paired devices may** to "Also read answers and reply".
+   | Attribute | |
+   | --- | --- |
+   | `data-pi` | where your Pi is, such as `https://fix.example.com`. Without it `http://127.0.0.1:8799`: this computer |
+   | `data-release` | the commit your app was built from; without it the app can't ask "Is it fixed?" |
+   | `data-button="off"` | hides the button and leaves <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>.</kbd> |
 
-A strict content security policy needs your tunnel in `connect-src`, and `blob:` in `img-src` for image previews.
+   The app's page in Pi Roam shows the tag with your address in it.
+
+2. In Pi Roam, **Pair a device**. Open your app with `#quickfix` at the end of its address and type the code.
+3. To read plans and answers there, set **Paired devices may** to "Also read answers and reply".
+
+The file comes from this repository through [jsDelivr](https://www.jsdelivr.com), and every visitor's browser loads it. Keep the
+exact version in the address: that file never changes. For an app with sensitive data, serve it yourself instead: download
+it from the app's page in Pi Roam and change `src`.
+
+A strict content security policy needs `https://cdn.jsdelivr.net` in `script-src` (not for your own copy), your Pi's
+address in `connect-src`, and `blob:` in `img-src` for image previews.
 
 Visitors see nothing, and nothing is recorded for them. Your own browser sends the element you picked, the page's address
 without its query, and recent errors and failed requests; each can be left out. What stands in form fields is never read,
@@ -184,6 +194,9 @@ git clone https://github.com/AshikNesin/pi-roam-quick-fix
 cd pi-roam-quick-fix
 pi-roam plugin install "$PWD"
 ```
+
+After a change to `widget.ts`, `npm run sheet` writes `quickfix.js` anew. A release needs the git tag `v<version>`: the CDN
+serves the file by it.
 
 The checks:
 

@@ -1,10 +1,11 @@
 // The sheet in a real browser, on an app of another origin with a strict content security policy.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, it } from "node:test";
 import { type Browser, chromium, type Page } from "playwright-core";
-import { quickfixPlugin } from "../plugin.ts";
+import { PUBLIC_FILE } from "./public-sheet.ts";
 import { git, reports, shell, type World, world } from "./world.ts";
 
 const COMMA = "Prices of a thousand and more have a comma now.";
@@ -46,7 +47,7 @@ before(async () => {
 		{ remote: true },
 	);
 	pi = `http://127.0.0.1:${w.t.port}`;
-	script = Buffer.from(await (await fetch(`${pi}${quickfixPlugin.route("quickfix.js")}`)).arrayBuffer());
+	script = await readFile(PUBLIC_FILE);
 	await new Promise<void>((resolve) => shop.listen(0, "127.0.0.1", resolve));
 	url = `http://localhost:${(shop.address() as AddressInfo).port}/cart?user=7`;
 	const executablePath = process.env.CHROMIUM_BIN;

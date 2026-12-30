@@ -14,7 +14,7 @@ import { ErrorLine, type ThingViewProps, useAction, useLinkHref, useMessages } f
 import { useState } from "react";
 import type { AppKind, Capture, CaptureState, Device } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { quickfixPlugin } from "./plugin.ts";
+import { quickfixPlugin, SHEET_URL } from "./plugin.ts";
 import styles from "./quickfix.module.css";
 
 export const SCREEN_READ = ["settings", "captures", "devices"] as const;
@@ -197,7 +197,7 @@ const originOf = (host: string) => (host === "" ? window.location.origin : `http
 /** The tag that puts the sheet in a web app. */
 function Sheet({ host }: { host: string }) {
 	const { t } = useMessages(messages);
-	const tag = `<script src="/quickfix.js" data-pi="${originOf(host)}" data-release="COMMIT" async></script>`;
+	const tag = `<script src="${SHEET_URL}" data-pi="${originOf(host)}" async></script>`;
 	return (
 		<section className={styles.devices}>
 			<Strong>{t("sheet")}</Strong>
