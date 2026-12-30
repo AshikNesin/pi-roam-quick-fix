@@ -37,6 +37,14 @@ pi-roam plugin install git:github.com/AshikNesin/pi-roam-quick-fix
 Or without a terminal, such as with the macOS app: search for **Plugins** in Pi Roam, press **Add plugin** and paste
 `git:github.com/AshikNesin/pi-roam-quick-fix`.
 
+Point your web app at it with one line, on every page:
+
+```html
+<script src="https://cdn.jsdelivr.net/gh/AshikNesin/pi-roam-quick-fix@0.3.0/quickfix.js" async></script>
+```
+
+Visitors see nothing: only a browser you paired does.
+
 Setting up an app, the sheet for web apps, sending with `curl` or an iPhone Shortcut, shipping, the tunnel and the
 limits:
 [quickfix/README.md](./quickfix/README.md).

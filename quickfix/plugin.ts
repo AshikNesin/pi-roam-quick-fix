@@ -5,3 +5,6 @@ import { plugin } from "@earendil-works/pi-roam/v1";
 
 // The maker of the plugin's names.
 export const quickfixPlugin = plugin("io.nesin.quickfix");
+
+/** The public sheet at this version: the repository's `quickfix.js`, served by its git tag. */
+export const SHEET_URL = "https://cdn.jsdelivr.net/gh/AshikNesin/pi-roam-quick-fix@0.3.0/quickfix.js";

@@ -82,7 +82,7 @@ export const messages = quickfixPlugin.messages({
 		protect: "Paths only you ship, one a line",
 		sheet: "In your web app",
 		sheetNote:
-			"Serve this file from your app and add the tag to every page. Visitors see nothing. To pair your browser, open the app with #quickfix at the end of its address.",
+			"Add this tag to every page. Visitors see nothing. To pair your browser, open the app with #quickfix at the end of its address. To serve the file yourself, download it and change src.",
 		sheetFile: "Download quickfix.js",
 		save: "Save",
 	},

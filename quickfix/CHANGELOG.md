@@ -1,3 +1,14 @@
+## [0.3.0]
+
+### Added
+
+- `quickfix.js` as a public file: one tag puts the sheet in a web app, with nothing to download. Serving your own copy still
+  works.
+
+### Changed
+
+- Without `data-pi` the sheet looks for your Pi on this computer, at `http://127.0.0.1:8799`.
+
 ## [0.2.0]
 
 ### Added
