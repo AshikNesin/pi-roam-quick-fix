@@ -3,6 +3,11 @@
 Send a bug or an improvement from any app you own to your [Pi](https://pi.dev/roam), and get back a checked change: a
 branch that passes your check command, shipped when you say so.
 
+[![Demo: a price without its comma is picked in a web shop, fixed on a branch, checked, shipped and confirmed](./docs/demo.webp)](./docs/demo.mp4)
+
+The real sheet and the real Pi Roam pages, on a sample shop with a scripted model; waits are cut. Click it for the sharper
+[video](./docs/demo.mp4).
+
 Point at what is wrong in your own web app:
 
 ![A web shop with the Quick fix sheet open: the picked total, what is wrong with it, and what should happen](./quickfix/images/sheet.png)
