@@ -4,25 +4,34 @@ Send a bug or an improvement from any app you own to your Pi, and get back a che
 
 A bug you send becomes a session in the app's project. Its agent works in a git worktree of its own, on a branch
 `quickfix/…`; when it is done, your check command runs. A pass makes the capture Ready, with the branch to look at.
-Nothing leaves your machine until you press **Ship it**, or chose "Fix and ship" for that kind of capture.
+Nothing is pushed until you press **Ship it**, or chose "Fix and ship" for that kind of capture. The agent uses the model
+you chose in Pi Roam, so what you send and the code it reads go to that model's provider.
 
 ![An app's captures: a plan to approve, one needing an answer, and one ready with its branch](./images/captures.png)
 
 ## Install
 
-Pi Roam 1.12 or newer. On the machine your Pi runs on, while it runs:
+You need [Pi Roam](https://pi.dev/roam) 1.12 or newer. On the machine your Pi runs on, while it runs:
 
 ```sh
-pi-roam plugin install /path/to/pi-roam-quick-fix
+pi-roam plugin install git:github.com/AshikNesin/pi-roam-quick-fix
 ```
 
-To update, `git pull` in that folder, then `pi-roam apply`.
+Or in Pi Roam: search for **Plugins**, press **Add plugin** and paste `git:github.com/AshikNesin/pi-roam-quick-fix`.
+
+To update:
+
+```sh
+pi-roam plugin update git:github.com/AshikNesin/pi-roam-quick-fix
+```
+
+To remove it, the same with `remove`. What it stored stays.
 
 ## Set up an app
 
 Only an owner of the Pi can add or change an app: its commands run as the Pi does.
 
-1. In the project of your app, add an **App**.
+1. In **Coding**, open the **…** menu of your app's project, choose **New…**, then **App**.
 2. In its settings, name the **repository folder** and the **check command**. A worktree starts without what git
    ignores, so set a **setup command** too when the check needs dependencies (`pnpm install`).
 
@@ -44,7 +53,8 @@ Each kind (bug, improvement, note) has one action in the app's settings:
 | Fix it, I ship | fixed and checked, then waits for **Ship it** |
 | Fix and ship | the same, then ships by itself within the limits below |
 
-**Reply** goes to the same session at any of these points, also after shipping when it is still broken.
+**Reply** goes to the same session whenever a plan, a question or a ready change waits for you, and after shipping when it
+is still broken. While the agent works, write to it in its session.
 
 ## Ship
 
@@ -84,11 +94,12 @@ without its query, and recent errors and failed requests; each can be left out. 
 but an element's text and errors go as they are. The token is kept in your browser's storage for that site: a script
 injected into your app could read it.
 
-An element's source file is found in development builds of React and Vue, or from a `data-source` attribute.
+An element's source file is found in development builds of Vue and of React up to 18, or from a `data-source` attribute.
+React 19 no longer tells it; there you get the component's name.
 
 ## Send
 
-Trade the code for a token. It is shown once; the Pi keeps only its hash.
+Trade the code for a token, `data.token` in the answer. It is shown once; the Pi keeps only its hash.
 
 ```sh
 curl -H 'content-type: application/json' -d '{"code":"ABCDE-FGHJK"}' \
@@ -106,12 +117,12 @@ curl -H "Authorization: Bearer $QUICKFIX_TOKEN" -F 'text=Prices have no comma' -
 | --- | --- |
 | `text` | what is wrong, up to 5,000 characters; required |
 | `kind` | `issue`, `feature_request` or `other`: picks the action from the app's settings |
-| `intent` | `save`, `plan`, `fix` or `ship`: the action for this one, over the settings. `ship` is `fix` unless devices may ship |
+| `intent` | `save`, `plan`, `fix` or `ship`: the action for this one, over the settings. `ship` is `fix` unless devices may ship or the kind's action is "Fix and ship" |
 | `image`, `images` | up to 5 PNG, JPEG or WebP of 10 MB each |
 | `url`, `app_version`, `release`, `os_name`, `os_version`, `element`, `diagnostics` | context for the agent |
 | `capture_id` | 8 to 64 of `A-Z a-z 0-9 _ -`, yours: a repeat with the same one is taken once |
 
-The answer holds the capture's `id`. With the same token:
+The answer holds the capture's `id` in `data`. With the same token:
 
 | Request | |
 | --- | --- |
@@ -165,6 +176,16 @@ The token stands in the shortcut: don't share it. **Unpair** on the app's page e
   stops its agents and leaves the worktrees.
 
 ## Develop
+
+Install from a folder instead, and load your edits with `pi-roam apply`:
+
+```sh
+git clone https://github.com/AshikNesin/pi-roam-quick-fix
+cd pi-roam-quick-fix
+pi-roam plugin install "$PWD"
+```
+
+The checks:
 
 ```sh
 npm install --ignore-scripts
