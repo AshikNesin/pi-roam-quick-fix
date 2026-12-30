@@ -10,11 +10,13 @@ Nothing leaves your machine until you press **Ship it**, or chose "Fix and ship"
 
 ## Install
 
-Pi Roam 1.12 or newer. On the machine your Pi runs on:
+Pi Roam 1.12 or newer. On the machine your Pi runs on, while it runs:
 
 ```sh
 pi-roam plugin install /path/to/pi-roam-quick-fix
 ```
+
+To update, `git pull` in that folder, then `pi-roam apply`.
 
 ## Set up an app
 
