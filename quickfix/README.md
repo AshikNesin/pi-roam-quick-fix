@@ -154,7 +154,7 @@ curl -H 'content-type: application/json' -d '{"link":"https://shop.example.com/#
 Then send, with that token in `QUICKFIX_TOKEN`:
 
 ```sh
-curl -H "Authorization: Bearer $QUICKFIX_TOKEN" -F 'text=Prices have no comma' -F kind=issue -F image=@shot.png \
+curl -H "Authorization: Bearer $QUICKFIX_TOKEN" -F 'text=SAVE10 is not taken off the total' -F kind=issue -F image=@shot.png \
   http://127.0.0.1:8799/x/io.nesin.quickfix/api/v1/feedback
 ```
 
