@@ -1,3 +1,18 @@
+## [0.4.0]
+
+### Added
+
+- Connect a browser from your web app: press **Connect** there and **Approve** in Pi Roam. Nothing is typed or copied.
+- **Pair a device** makes a one-time link with a QR code, for a phone or a browser that isn't signed in to Pi Roam.
+- The app's **Web app address**, where those links open. It is kept from the first browser you approve.
+
+### Removed
+
+- Typed pairing codes, and `api/v1/pair`. `curl` gets its token from `api/v1/connect` with a one-time link.
+
+Paired browsers and tokens stay paired. If your app serves its own copy of `quickfix.js`, or loads it from the CDN, a new
+browser connects only once both that file and the plugin are 0.4.0. There is no way back to 0.3.0 with the same data.
+
 ## [0.3.0]
 
 ### Added

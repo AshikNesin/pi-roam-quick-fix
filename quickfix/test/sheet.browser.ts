@@ -2,12 +2,16 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, before, it } from "node:test";
-import { type Browser, chromium, type Page } from "playwright-core";
+import { after, before, describe, it } from "node:test";
+import { BACKGROUND_CONTEXT as CONTEXT } from "@earendil-works/pi-roam/v1";
+import { MySignIns } from "@earendil-works/pi-roam/v1/sign-in";
+import { type PagePerson, person } from "@earendil-works/pi-roam/v1/testing";
+import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
 import { quickfixPlugin } from "../plugin.ts";
 import { git, reports, shell, type World, world } from "./world.ts";
 
 const COMMA = "Prices of a thousand and more have a comma now.";
+const SYSTEM = process.platform === "darwin" ? "Mac" : process.platform === "win32" ? "Windows" : "Linux";
 let w: World;
 let browser: Browser;
 let page: Page;
@@ -45,13 +49,163 @@ before(async () => {
 	url = `http://localhost:${(shop.address() as AddressInfo).port}/cart?user=7`;
 	const executablePath = process.env.CHROMIUM_BIN;
 	browser = await chromium.launch(executablePath === undefined ? { channel: "chrome" } : { executablePath });
-	page = await browser.newPage();
-	page.setDefaultTimeout(10_000);
+	page = await (await fresh()).newPage();
 });
 after(async () => {
 	await browser?.close();
 	shop.close();
 	await w?.close();
+});
+
+/** A browser of its own: nothing stored, nobody signed in. */
+async function fresh(): Promise<BrowserContext> {
+	const context = await browser.newContext();
+	context.setDefaultTimeout(10_000);
+	return context;
+}
+
+/** Signs `context` in to Pi Roam, as a person does on another device. */
+async function signIn(context: BrowserContext, who: PagePerson = w.owner): Promise<Page> {
+	const link = await w.as(who, async (ctx) => (await ctx.get(MySignIns, {})).linkDevice({ origin: pi }, ctx));
+	const tab = await context.newPage();
+	await tab.goto(link.url);
+	await tab.waitForURL((at) => at.pathname !== "/_pi-roam/sign-in/link/");
+	return tab;
+}
+
+/** Opens the sheet to connect and presses Connect; answers the approval's tab. */
+async function ask(from: Page): Promise<Page> {
+	await from.goto(`${url}#quickfix`);
+	const opened = from.waitForEvent("popup");
+	await from.getByRole("button", { name: "Connect", exact: true }).click();
+	return opened;
+}
+
+const connected = (tab: Page) => tab.getByText("This browser is connected.").waitFor();
+const devices = () => w.holding(async (held) => held.devices.value.map(({ name }) => name));
+const stored = (tab: Page) => tab.evaluate(() => Object.keys(localStorage).filter((key) => /^quickfix http/.test(key)));
+
+describe("connecting a browser", () => {
+	it("takes one press in each tab, and nothing by opening the approval", async () => {
+		const context = await fresh();
+		await (await signIn(context)).close();
+		const app = await context.newPage();
+		const approval = await ask(app);
+		await approval.getByText("Shop web").waitFor();
+		await approval.getByText(new URL(url).origin, { exact: true }).waitFor();
+		assert.equal(await approval.getByRole("textbox", { name: "Device name" }).inputValue(), `Chrome on ${SYSTEM}`);
+		await approval.reload();
+		await approval.getByRole("textbox", { name: "Device name" }).fill("Desk");
+		assert.deepEqual(await devices(), []);
+		const closed = approval.waitForEvent("close");
+		await approval.getByRole("button", { name: "Approve" }).click();
+		await closed;
+		await connected(app);
+		assert.deepEqual(await devices(), ["Desk"]);
+		assert.equal(new URL(app.url()).hash, "");
+		await context.close();
+	});
+
+	it("comes back to the approval after signing in, then to the app", async () => {
+		const context = await fresh();
+		const app = await context.newPage();
+		const approval = await ask(app);
+		await approval
+			.getByText(/signed out/i)
+			.first()
+			.waitFor();
+		const tab = await signIn(context);
+		await tab.getByRole("button", { name: "Approve" }).click();
+		await connected(tab);
+		assert.equal(new URL(tab.url()).origin, new URL(url).origin);
+		assert.equal(new URL(tab.url()).hash, "");
+		// The tab that asked is connected too.
+		await connected(app);
+		await context.close();
+	});
+
+	it("says it was denied, and asks again", async () => {
+		const context = await fresh();
+		await (await signIn(context)).close();
+		const app = await context.newPage();
+		await (await ask(app)).getByRole("button", { name: "Deny" }).click();
+		await app.getByText("It was denied in Pi Roam.").waitFor();
+		assert.deepEqual(await stored(app), []);
+		const opened = app.waitForEvent("popup");
+		await app.getByRole("button", { name: "Connect", exact: true }).click();
+		await (await opened).getByRole("button", { name: "Approve" }).click();
+		await connected(app);
+		await context.close();
+	});
+
+	it("gives a stranger nothing when an owner approves the link they sent", async () => {
+		const before = await devices();
+		const stranger = await fresh();
+		const theirs = await stranger.newPage();
+		const link = (await ask(theirs)).url();
+		assert.match(link, /modal=io\.nesin\.quickfix\.connect/);
+		const context = await fresh();
+		const owner = await signIn(context);
+		await owner.goto(link);
+		await owner.getByRole("button", { name: "Approve" }).click();
+		await owner.getByText("That approval was for another browser").waitFor();
+		await theirs.waitForTimeout(500);
+		assert.deepEqual([await stored(theirs), await stored(owner), await devices()], [[], [], before]);
+		await stranger.close();
+		await context.close();
+	});
+
+	it("shows a person who is no owner no way to approve", async () => {
+		const context = await fresh();
+		await (
+			await signIn(context, await person(w.t, { name: "Ann", in: [w.project], role: "admin" }, CONTEXT))
+		).close();
+		const approval = await ask(await context.newPage());
+		await approval.getByText("Only an owner of this Pi can do that.").waitFor();
+		assert.equal(await approval.getByRole("button", { name: "Approve" }).count(), 0);
+		await context.close();
+	});
+
+	it("goes on when the browser opens no tab, and when the Pi was away", async () => {
+		const context = await fresh();
+		await (await signIn(context)).close();
+		const app = await context.newPage();
+		await app.addInitScript(() => {
+			window.open = () => null;
+		});
+		await app.route(`${pi}/**/connect`, (route) => route.abort());
+		await app.goto(`${url}#quickfix`);
+		await app.getByText("Your Pi isn't reachable.").waitFor();
+		await app.unroute(`${pi}/**/connect`);
+		await app.getByRole("button", { name: "Try again" }).click();
+		await app.getByRole("button", { name: "Connect", exact: true }).click();
+		const opened = context.waitForEvent("page");
+		await app.getByRole("link", { name: "Open the approval in Pi Roam" }).click();
+		await (await opened).getByRole("button", { name: "Approve" }).click();
+		await connected(app);
+		await context.close();
+	});
+
+	it("opens a one-time link from Pi Roam on another device, once", async () => {
+		const context = await fresh();
+		const pages = await signIn(context);
+		await pages.goto(`${pi}/at/w/${w.project}/t/${w.app}`);
+		await pages.getByRole("textbox", { name: "Web app address" }).fill(url);
+		await pages.getByRole("button", { name: "Pair a device" }).click();
+		const link = await pages.getByRole("textbox", { name: "One-time link" }).inputValue();
+		assert.ok(link.startsWith(`${url.split("?")[0]}#quickfix=`));
+		const phone = await (await fresh()).newPage();
+		await phone.goto(link);
+		await connected(phone);
+		assert.equal(new URL(phone.url()).hash, "");
+		// Taken: it is gone from the page.
+		await pages.getByRole("textbox", { name: "One-time link" }).waitFor({ state: "detached" });
+		const late = await (await fresh()).newPage();
+		await late.goto(link);
+		await late.getByText("That link was used already.").waitFor();
+		await late.getByRole("button", { name: "Connect", exact: true }).waitFor();
+		for (const one of [context, phone.context(), late.context()]) await one.close();
+	});
 });
 
 it("goes from a picked element to a shipped change the app runs", async () => {
@@ -60,12 +214,11 @@ it("goes from a picked element to a shipped change the app runs", async () => {
 	await page.waitForLoadState("networkidle");
 	assert.equal(await page.locator("quick-fix").count(), 0, "a visitor sees nothing");
 
-	await page.goto(`${url}#quickfix`);
-	const { code } = await w.holding((held, ctx) => held.pair({ name: "Chrome" }, ctx));
-	await page.getByLabel("Pairing code").fill(code);
-	await button("Pair").click();
-	await button("Cancel").click();
+	const { link } = await w.holding((held, ctx) => held.pair({ name: "Chrome", site: url }, ctx));
+	await page.goto(link);
+	await page.getByText("This browser is connected.").waitFor();
 	assert.equal(new URL(page.url()).hash, "");
+	await page.goto(url);
 	await page.reload();
 	await page.waitForLoadState("networkidle");
 

@@ -61,7 +61,8 @@ export type Devices = Static<typeof Devices>;
 
 /**
  * An app's settings. `folder`: its repository on This device. An empty command is not run. `maxLines` and `protect`
- * (paths, one a line, as git reads them) bound what ships without you on this Pi.
+ * (paths, one a line, as git reads them) bound what ships without you on this Pi. `site`: the web app's address, where
+ * one-time links open.
  */
 export const Settings = obj({
 	folder: str({ max: 1_000 }),
@@ -70,6 +71,7 @@ export const Settings = obj({
 	check: str({ max: 2_000 }),
 	instructions: str({ max: 4_000 }),
 	host: str({ max: 253 }),
+	site: str({ max: 500 }),
 	onIssue: Action,
 	onRequest: Action,
 	onOther: Action,
@@ -88,6 +90,7 @@ export const FIRST_SETTINGS: Settings = {
 	check: "",
 	instructions: "",
 	host: "",
+	site: "",
 	onIssue: "fix",
 	onRequest: "plan",
 	onOther: "save",
@@ -132,14 +135,17 @@ export const AppView = quickfixPlugin.view("app");
 
 /** An app that sends to this Pi. */
 export const AppKind = quickfixPlugin.thing("app", {
-	version: 2,
+	version: 3,
 	make: { atLeast: admin, for: "people" },
 	state: { settings: Settings, devices: arr(Device), captures: arr(Capture) },
 	methods: {
 		/** Replaces the settings. */
 		configure: method(Settings),
-		/** A one-time code a device trades for its token within ten minutes. */
-		pair: method(obj({ name: str({ min: 1, max: 80 }) }), obj({ code: str(), until: EpochMs })),
+		/**
+		 * A one-time link that pairs what opens it within ten minutes, in the web app at `site`; with no `site` it is only
+		 * for `curl`. With no `name` the device is named after its browser.
+		 */
+		pair: method(obj({ name: str({ max: 80 }), site: str({ max: 500 }) }), obj({ link: str(), until: EpochMs })),
 		/** Takes a device's token back. */
 		unpair: method(obj({ device: str() })),
 		/** Starts (or starts again) work on a capture. */

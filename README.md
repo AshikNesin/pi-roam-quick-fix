@@ -44,7 +44,8 @@ Point your web app at it with one line, on every page:
 ```
 
 That is your Pi on this computer; the app's page in Pi Roam shows the tag with your own address. Visitors see nothing: only a
-browser you paired does.
+browser you connected does. To connect yours, open your app with `#quickfix` at the end of its address, press **Connect**,
+then **Approve** in Pi Roam. For a phone, open a one-time link from **Pair a device**.
 
 Setting up an app, the sheet for web apps, sending with `curl` or an iPhone Shortcut, shipping, the tunnel and the
 limits:

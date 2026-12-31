@@ -41,7 +41,11 @@ export function AppSettings({ held, readOnly }: ThingSettingsProps<typeof AppKin
 		{ value: "fix", label: t("doFix") },
 		{ value: "ship", label: t("doShip") },
 	] as const;
-	const text = (field: "folder" | "base" | "setup" | "check" | "host", placeholder: string, note?: string) => (
+	const text = (
+		field: "folder" | "base" | "setup" | "check" | "host" | "site",
+		placeholder: string,
+		note?: string,
+	) => (
 		<InputRow
 			description={note}
 			label={t(field)}
@@ -100,6 +104,7 @@ export function AppSettings({ held, readOnly }: ThingSettingsProps<typeof AppKin
 					presentation="dropdown"
 					value={settings.devices}
 				/>
+				{text("site", "https://shop.example.com", t("siteNote"))}
 				{text("host", "fix.example.com", t("hostNote"))}
 			</RowList>
 			<Text>{t("protect")}</Text>

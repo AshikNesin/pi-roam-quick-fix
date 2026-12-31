@@ -1,5 +1,6 @@
-// What senders reach: the in-app sheet's script to download, pairing, sending a capture, asking how it stands, answering its agent.
+// What senders reach: the in-app sheet's script to download, connecting, sending a capture, asking how it stands, answering its agent.
 // The token names the device and its app; what a device may do is the app's setting, and nothing in a message widens it. The fields and answers are FeedbackBee's, so its SDKs send here.
+import { createHash } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -10,6 +11,7 @@ import {
 	type JsonValue,
 	type PiRoamPrincipal,
 	reportError,
+	SIGN_IN_STORAGE,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import {
@@ -18,8 +20,11 @@ import {
 	type HttpResponse,
 	hashToken,
 	newToken,
+	PageHeadScripts,
+	PublicAddresses,
 	ServerRuntime,
 } from "@earendil-works/pi-roam/v1/server";
+import { browserName, ConnectRoute, LINK_HASH, LINK_MS } from "./connect.ts";
 import type { Action, CaptureKind, Context, Settings } from "./contract.ts";
 import { approved, confirmed, replied, shipped } from "./moves.ts";
 import { quickfixPlugin } from "./plugin.ts";
@@ -43,19 +48,6 @@ const READS_A_MINUTE = 240;
 const RECENT = 20;
 const A_DAY = 200;
 const DAY_MS = 24 * 60 * 60_000;
-
-/** A code's letters: none that reads as another. */
-const LETTERS = "ABCDEFGHJKMNPQRSTVWXYZ23456789";
-
-/** A new pairing code: `ABCDE-FGHJK`, some 49 bits. */
-export function newCode(): string {
-	const bytes = Buffer.from(newToken(64), "base64url").filter((byte) => byte < LETTERS.length * 8);
-	const letters = [...bytes.subarray(0, 10)].map((byte) => LETTERS[byte % LETTERS.length]).join("");
-	return letters.length === 10 ? `${letters.slice(0, 5)}-${letters.slice(5)}` : newCode();
-}
-
-/** A code as it is kept: however it was typed. */
-export const codeHash = (code: string) => hashToken(code.toUpperCase().replace(/[^A-Z0-9]/g, ""));
 
 /** What senders on any page may read; the token is in a header, so no cookie is ever asked for. */
 const CORS = {
@@ -99,6 +91,14 @@ function limiter(most: number) {
 		if (count > most) throw new Refusal(429, "RATE_LIMITED", "Too many requests. Try again in a minute.");
 	};
 }
+
+/** Why a one-time secret wasn't taken, to whoever holds it. */
+const REFUSED = {
+	unknown: "That link isn't one of this Pi's any more. Make a new one.",
+	used: "That link was used already. Make a new one.",
+	expired: "That link is too old. Make a new one.",
+	elsewhere: "That link is for another site.",
+} as const;
 
 /** An image's extension by its first bytes; what the sender calls it doesn't count. */
 export function imageType(bytes: Uint8Array): "png" | "jpg" | "webp" | undefined {
@@ -211,11 +211,25 @@ const said = (row: CaptureRow, settings: Settings) => ({
 /** Where captures' images wait on this Pi. */
 export const imagesDir = (dataDir: string, capture: string) => join(dataDir, "quickfix", "images", capture);
 
+/** Where a browser that isn't signed in to Pi Roam keeps the approval it came for, in its own storage. */
+const KEPT = JSON.stringify("quickfix approval");
+const HERE = `location.search.startsWith(${JSON.stringify(`?modal=${ConnectRoute}/`)})`;
+const LEFT = `try { if (${HERE}) localStorage.setItem(${KEPT}, JSON.stringify([Date.now(), location.search])); } catch {}`;
+/** Goes nowhere but to this site's own start page, where Approve still has to be pressed. */
+const BACK = `try { (() => {
+	const kept = localStorage.getItem(${KEPT});
+	if (kept === null || localStorage.getItem(${JSON.stringify(SIGN_IN_STORAGE)}) === null) return;
+	localStorage.removeItem(${KEPT});
+	const [at, search] = JSON.parse(kept);
+	if (Date.now() - at < ${LINK_MS} && !(${HERE})) location.replace("/" + search);
+})(); } catch {}`;
+
 /** Contributes the routes. */
 export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): void {
 	contribute(host, quickfixPlugin.id("intake"), (self) => {
 		const store = self.get(Store, {});
 		const runtime = self.registry(ServerRuntime);
+		const addresses = self.registry(PublicAddresses);
 		const limits = new Map<string, () => void>();
 		const limited = (what: string, most: number) => {
 			if (!limits.has(what)) limits.set(what, limiter(most));
@@ -234,15 +248,47 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 			return device;
 		};
 
-		const pair = async (request: HttpRequest, ctx: Ctx): Promise<HttpResponse> => {
-			// No limit on tries: one would let a stranger keep you from pairing, and ten letters aren't guessed in ten minutes.
-			const body = await request.json(4_096);
-			const code = body !== null && typeof body === "object" && "code" in body ? body.code : undefined;
-			if (typeof code !== "string") throw new Refusal(400, "VALIDATION_ERROR", "code is missing.");
+		/**
+		 * Where an owner approves a browser: in Pi Roam at the address this was asked at, or, through a tunnel, which passes
+		 * only this plugin on, at Pi Roam's own. Without a public address that is the one on its own computer. It holds
+		 * nothing of the Pi's and keeps nothing of who asks.
+		 */
+		const approval = async (request: HttpRequest, ctx: Ctx): Promise<HttpResponse> => {
+			const { items } = await store.apps.all.page({}, 200, ctx);
+			const tunneled = items.some(({ settings }) => settings.host === new URL(request.origin).host);
+			const [own] = addresses.value;
+			const base = !tunneled
+				? request.origin
+				: own !== undefined
+					? own.kind === "relay"
+						? own.base
+						: own.origin
+					: `http://127.0.0.1:${runtime.value.listening()?.port ?? 8799}`;
+			return answer(200, { page: `${base}/?modal=${ConnectRoute}` });
+		};
+
+		/** Trades a one-time secret for a token: a link's, or a grant with the secret its browser kept. */
+		const connect = async (request: HttpRequest, ctx: Ctx): Promise<HttpResponse> => {
+			// No limit on tries: one would let a stranger keep you from pairing, and 128 bits aren't guessed in ten minutes.
+			const body = (await request.json(4_096)) as { link?: unknown; grant?: unknown; verifier?: unknown } | null;
+			const { link, grant, verifier } = body ?? {};
+			const secret =
+				typeof grant === "string" ? grant : typeof link === "string" ? link.split(LINK_HASH).pop()! : "";
+			if (secret === "") throw new Refusal(400, "VALIDATION_ERROR", "link is missing.");
 			const token = `qf_${newToken()}`;
-			const device = await store.redeem({ code: codeHash(code), device: uuidv7(), token: hashToken(token) }, ctx);
-			if (device === null) throw new Refusal(403, "FORBIDDEN", "That code is wrong, used or too old.");
-			return answer(201, { token, device: device.name });
+			const made = await store.redeem(
+				{
+					hash: hashToken(secret.trim()),
+					origin: request.headers.get("origin") ?? "",
+					challenge: typeof verifier === "string" ? createHash("sha256").update(verifier).digest("hex") : "",
+					called: browserName(request.headers.get("user-agent") ?? ""),
+					device: uuidv7(),
+					token: hashToken(token),
+				},
+				ctx,
+			);
+			if ("refused" in made) throw new Refusal(403, "FORBIDDEN", REFUSED[made.refused]);
+			return answer(201, { token, device: made.name });
 		};
 
 		const send = async (request: HttpRequest, ctx: Ctx): Promise<HttpResponse> => {
@@ -398,8 +444,9 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 		const preflight = open(async () => ({ kind: "json", status: 204, headers: CORS, value: null }));
 		const at = (path: string) => quickfixPlugin.route(path);
 		const routes = {
-			[`POST ${at("api/v1/pair")}`]: open(pair),
-			[`OPTIONS ${at("api/v1/pair")}`]: preflight,
+			[`GET ${at("api/v1/connect")}`]: open(approval),
+			[`POST ${at("api/v1/connect")}`]: open(connect),
+			[`OPTIONS ${at("api/v1/connect")}`]: preflight,
 			[`POST ${at("api/v1/feedback")}`]: open(send),
 			[`GET ${at("api/v1/feedback")}`]: open(recent),
 			[`OPTIONS ${at("api/v1/feedback")}`]: preflight,
@@ -411,6 +458,13 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 		};
 		self.contribute(Http, { routes });
 	});
+	// Signing in ends on Pi Roam's start page: an approval that waited for it is opened again.
+	contribute(host, quickfixPlugin.id("signed-out"), (self) =>
+		self.contribute(PageHeadScripts, { source: LEFT, when: "signedOut" }),
+	);
+	contribute(host, quickfixPlugin.id("signed-in"), (self) =>
+		self.contribute(PageHeadScripts, { source: BACK, when: "always" }),
+	);
 	// The tunnels' host names, from the next request on. Not the Pi's public address: invite links stay as they are.
 	contribute(host, quickfixPlugin.id("tunnel"), (self) => {
 		const apps = self.liveQuery(self.get(Store, {}).apps.all, {}, { first: 200 });

@@ -1,6 +1,6 @@
 // The sheet for web apps: a tag loads `quickfix.js` from the Pi, or the same file from the repository's root through a CDN
 // (`npm run sheet` writes it) or from the app itself, which are there while the Pi is not. Point at what is wrong, say it, follow what the agent makes of it.
-// It does nothing for a visitor: only a browser paired with this app (`#quickfix` in the address asks for the code)
+// It does nothing for a visitor: only a browser paired with this app (`#quickfix` in the address offers to connect it)
 // draws or records anything. `sheet` is sent as its own source, so it uses nothing from outside itself.
 import type { Action, CaptureKind, CaptureState, Devices } from "./contract.ts";
 
@@ -20,6 +20,12 @@ function sheet(): void {
 	};
 	type Recent = { devices: Devices; usually: Record<Kind, Action>; captures: Capture[] };
 	type Waiting = { id: string; at: number; fields: Record<string, string>; images: Blob[]; refused?: string };
+	/** A request to be connected: `verifier` never leaves this browser but to the Pi, and only its hash is in the link. */
+	type Asked = { verifier: string; challenge: string; at: number };
+	/** What the Pi trades for a token, once. */
+	type Secret = { link: string } | { grant: string; verifier: string };
+	/** What the approval says. */
+	type Said = { challenge?: unknown; grant?: unknown };
 	type Picked = { selector: string; text: string; source?: string; component?: string };
 
 	const script = document.currentScript as HTMLScriptElement | null;
@@ -34,6 +40,10 @@ function sheet(): void {
 	const pill = script.dataset.button !== "off";
 	const TOKEN = `quickfix ${api}`;
 	const HASH = "#quickfix";
+	/** This browser's request, also for the tab an approval comes back in. */
+	const ASKED = `quickfix asked ${api}`;
+	/** How long a request waits for its approval. */
+	const ASKED_MS = 10 * 60_000;
 	const STATES: Record<Capture["state"], string> = {
 		waiting: "Waiting for your Pi",
 		refused: "Not taken",
@@ -62,13 +72,22 @@ function sheet(): void {
 	];
 
 	let token = stored();
-	let view: "closed" | "pair" | "pick" | "form" | "list" | "thread" = "closed";
+	let view: "closed" | "connect" | "pick" | "form" | "list" | "thread" = "closed";
 	let recent: Recent | undefined;
 	let waiting: Waiting[] = [];
 	let reachable = true;
 	let open = "";
 	let problem = "";
 	let busy = false;
+	/** Where the approval is, once the Pi said it. */
+	let approval = "";
+	let asked: Asked | undefined;
+	/** The approval's address, for the browser that opened no tab for it. */
+	let blocked = "";
+	/** Not traded yet: the Pi was away. */
+	let given: Secret | undefined;
+	/** Just connected: said once. */
+	let welcome = false;
 	/** What is typed: a redraw keeps it. */
 	let reply = "";
 	let draft = blank();
@@ -187,8 +206,8 @@ function sheet(): void {
 	function unpaired(error: unknown): void {
 		if (error instanceof Refused && error.status === 401) {
 			keep("");
+			if (view !== "closed") connecting();
 			problem = "This browser isn't paired any more.";
-			if (view !== "closed") view = "pair";
 		}
 	}
 
@@ -453,6 +472,7 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 
 	function go(to: typeof view): void {
 		view = to;
+		welcome = false;
 		problem = "";
 		shown = "";
 		draw();
@@ -490,6 +510,9 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 			recent,
 			waiting.length,
 			waiting[0]?.refused,
+			approval,
+			asked,
+			blocked,
 			draft.kind,
 			draft.picked,
 			draft.images.length,
@@ -498,7 +521,7 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 		shown = now;
 		const focused = root.activeElement?.id;
 		const at = all.querySelector(".box")?.scrollTop ?? 0;
-		const body = { closed, pair, pick, form, list, thread }[view]();
+		const body = { closed, connect, pick, form, list, thread }[view]();
 		all.replaceChildren(...body);
 		all.querySelector(".box")?.scrollTo(0, at);
 		if (focused) root.getElementById(focused)?.focus({ preventScroll: true });
@@ -555,37 +578,186 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 		go("thread");
 	}
 
-	function pair(): Node[] {
-		const code = h("input", {
-			type: "text",
-			id: "code",
-			"aria-label": "Pairing code",
-			autocomplete: "off",
-			placeholder: "ABCDE-FGHJK",
+	// ---- Connecting this browser.
+
+	/** SHA-256 of a text below 56 letters, in hex. The browser's own is missing on a page over plain http. */
+	function hashed(text: string): string {
+		const part = (root: number) => ((root - Math.floor(root)) * 2 ** 32) | 0;
+		const state: number[] = [];
+		const keys: number[] = [];
+		for (let n = 2; keys.length < 64; n++) {
+			let prime = true;
+			for (let by = 2; by * by <= n; by++) if (n % by === 0) prime = false;
+			if (!prime) continue;
+			if (state.length < 8) state.push(part(Math.sqrt(n)));
+			keys.push(part(Math.cbrt(n)));
+		}
+		const words = new Array<number>(64).fill(0);
+		[...`${text}\x80`].forEach((letter, i) => {
+			words[i >> 2]! |= letter.charCodeAt(0) << (24 - (i % 4) * 8);
 		});
-		const submit = () =>
-			void act(async () => {
-				const made = await ask<{ token: string }>("pair", json({ code: code.value }));
-				keep(made.token);
-				if (location.hash === HASH) history.replaceState(history.state, "", location.pathname + location.search);
-				begin();
-				view = waiting.length > 0 ? "list" : "pick";
-			});
+		words[15] = text.length * 8;
+		const turn = (word: number, by: number) => (word >>> by) | (word << (32 - by));
+		let [a, b, c, d, e, f, g, last] = state as [number, number, number, number, number, number, number, number];
+		for (let i = 0; i < 64; i++) {
+			if (i > 15) {
+				const x = words[i - 15]!;
+				const y = words[i - 2]!;
+				const low = turn(x, 7) ^ turn(x, 18) ^ (x >>> 3);
+				const high = turn(y, 17) ^ turn(y, 19) ^ (y >>> 10);
+				words[i] = (words[i - 16]! + low + words[i - 7]! + high) | 0;
+			}
+			const one =
+				(last + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + ((e & f) ^ (~e & g)) + keys[i]! + words[i]!) | 0;
+			const two = ((turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+			[a, b, c, d, e, f, g, last] = [(one + two) | 0, a, b, c, (d + one) | 0, e, f, g];
+		}
+		return [a, b, c, d, e, f, g, last]
+			.map((word, i) => ((word + state[i]!) >>> 0).toString(16).padStart(8, "0"))
+			.join("");
+	}
+
+	/** Without `randomUUID`: a page over plain http has none. */
+	const random = (bytes: number) =>
+		[...crypto.getRandomValues(new Uint8Array(bytes))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+
+	/** Offers to connect, and learns where the approval is: the press then opens it at once, as browsers want it. */
+	function connecting(): void {
+		asked = undefined;
+		blocked = "";
+		given = undefined;
+		go("connect");
+		if (approval === "") void act(whereTo);
+	}
+
+	async function whereTo(): Promise<void> {
+		approval = (await ask<{ page: string }>("connect")).page;
+	}
+
+	/** A new request each time: the Pi approves one once. */
+	function request(): void {
+		const verifier = random(24);
+		asked = { verifier, challenge: hashed(verifier), at: Date.now() };
+		try {
+			localStorage.setItem(ASKED, JSON.stringify(asked));
+		} catch {
+			// The approval then has to reach this very page.
+		}
+		const address = `${approval}/${asked.challenge}/${asked.at}/${encodeURIComponent(location.origin)}`;
+		// With its opener: the approval answers this page, then closes its tab.
+		blocked = window.open(address, "_blank") === null ? address : "";
+		problem = "";
+		draw();
+	}
+
+	/** The request `challenge` names, if this browser made it and it still waits. */
+	function askedFor(challenge: unknown): Asked | undefined {
+		let kept = asked;
+		if (kept?.challenge !== challenge) {
+			try {
+				kept = JSON.parse(localStorage.getItem(ASKED) ?? "null") ?? undefined;
+			} catch {
+				kept = undefined;
+			}
+		}
+		return kept?.challenge === challenge && Date.now() - kept!.at < ASKED_MS ? kept : undefined;
+	}
+
+	/** What an owner decided. An approval of a request this browser didn't make is worth nothing, here or anywhere. */
+	function decided({ challenge, grant }: Said): void {
+		const mine = askedFor(challenge);
+		if (mine !== undefined && typeof grant === "string") {
+			void trade({ grant, verifier: mine.verifier });
+			return;
+		}
+		if (mine !== undefined) forget();
+		connecting();
+		problem =
+			mine === undefined
+				? "That approval was for another browser, or came too late. Press Connect to ask from this one."
+				: "It was denied in Pi Roam.";
+		draw();
+	}
+
+	function forget(): void {
+		asked = undefined;
+		blocked = "";
+		try {
+			localStorage.removeItem(ASKED);
+		} catch {
+			// Nothing was kept.
+		}
+	}
+
+	/** Trades a one-time secret for this browser's token. */
+	async function trade(secret: Secret): Promise<void> {
+		given = secret;
+		go("connect");
+		await act(async () => {
+			try {
+				const { token: made } = await ask<{ token: string }>("connect", json(secret));
+				given = undefined;
+				forget();
+				connected(made);
+			} catch (error) {
+				// Kept only while the Pi is away: a refused one is worth nothing, and what comes next is a new request.
+				if (!(error instanceof Refused && error.status === 0)) {
+					given = undefined;
+					forget();
+				}
+				throw error;
+			}
+		});
+		if (token !== "" || given !== undefined || approval !== "") return;
+		const why = problem;
+		await act(whereTo);
+		if (problem === "") problem = why;
+		draw();
+	}
+
+	function connected(value: string): void {
+		keep(value);
+		if (location.hash === HASH) history.replaceState(history.state, "", location.pathname + location.search);
+		begin();
+		welcome = true;
+		view = "list";
+	}
+
+	function connect(): Node[] {
+		const from = new URL(api);
+		const local = ({ hostname }: URL) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(hostname);
+		const away = approval !== "" && local(new URL(approval)) && !local(from);
+		const quiet = (text: string) => h("p", { className: "quiet" }, text);
+		const again = given;
+		if (approval === "" || again !== undefined) {
+			return box(
+				"Connect this browser",
+				busy && quiet(again === undefined ? "Looking for your Pi…" : "Connecting…"),
+				!busy &&
+					location.protocol === "https:" &&
+					from.protocol === "http:" &&
+					quiet(
+						`This page is on https and your Pi at ${from.origin}. Allow access to your local network if the browser asks. Safari never allows it: give your Pi an https address.`,
+					),
+				!busy && button("Try again", () => void (again === undefined ? act(whereTo) : trade(again)), true),
+			);
+		}
 		return box(
-			"Pair this browser",
-			h("p", { className: "quiet" }, "In Pi Roam, open the app and press Pair a device. Type its code here."),
-			h(
-				"form",
-				{
-					className: "row",
-					onsubmit: (event: Event) => {
-						event.preventDefault();
-						submit();
-					},
-				},
-				code,
-				h("button", { type: "submit", className: "main", disabled: busy }, "Pair"),
+			"Connect this browser",
+			quiet(
+				asked === undefined
+					? "Approve it in Pi Roam, then send bugs and ideas from this page."
+					: blocked !== ""
+						? "Your browser opened no tab for the approval. Open it here:"
+						: "Press Approve in the tab that opened. If Pi Roam asks you to sign in, the approval comes after it.",
 			),
+			away &&
+				quiet(
+					`The approval opens at ${new URL(approval).origin}, which only the computer your Pi runs on can reach. On another device, open a link from Pair a device in Pi Roam instead.`,
+				),
+			blocked !== "" &&
+				h("p", {}, h("a", { href: blocked, target: "_blank", rel: "opener" }, "Open the approval in Pi Roam")),
+			button(asked === undefined ? "Connect" : "Ask again", request, asked === undefined),
 		);
 	}
 
@@ -800,10 +972,7 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 	}
 
 	async function queue(): Promise<void> {
-		// Without `randomUUID`: a page over plain http has none.
-		const id = [...crypto.getRandomValues(new Uint8Array(16))]
-			.map((byte) => byte.toString(16).padStart(2, "0"))
-			.join("");
+		const id = random(16);
 		const { picked } = draft;
 		const found = draft.errors ? [...errors, ...failed.map((text) => ({ level: "request", text }))] : [];
 		const fields: Record<string, string> = {
@@ -831,6 +1000,7 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 		const some = captures();
 		return box(
 			"Quick fix",
+			welcome && h("p", { role: "status" }, "This browser is connected."),
 			!reachable && h("p", { className: "quiet" }, "Your Pi isn't reachable. What you send waits in this browser."),
 			h(
 				"div",
@@ -947,17 +1117,44 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 		void look().then(flush);
 	}
 
-	const asked = () => {
-		if (location.hash !== HASH) return;
+	/** What the address asks for: the sheet, a one-time link, or an approval that comes back. Its secret goes at once. */
+	const called = () => {
+		const { hash } = location;
+		const [, link] = /^#quickfix=([\w-]+)$/.exec(hash) ?? [];
+		const [, how, challenge, grant] = /^#quickfix-(grant|denied)=([0-9a-f]{64})(?:\.([\w-]+))?$/.exec(hash) ?? [];
+		if (hash !== HASH && link === undefined && how === undefined) return;
+		if (hash !== HASH) history.replaceState(history.state, "", location.pathname + location.search);
 		if (!host.isConnected) document.documentElement.append(host);
-		void look().then(() => go(token === "" ? "pair" : "list"));
+		void look().then(async () => {
+			if (how !== undefined) return decided({ challenge, grant });
+			// A browser that is paired already leaves the link for another one.
+			if (link !== undefined && token !== "") await refresh();
+			if (token !== "") return go("list");
+			if (link === undefined) connecting();
+			else await trade({ link });
+		});
 	};
-	addEventListener("hashchange", asked);
+	addEventListener("hashchange", called);
+	addEventListener("message", (event) => {
+		const said = (event.data as { quickfix?: Said } | null)?.quickfix;
+		if (asked === undefined || approval === "" || event.origin !== new URL(approval).origin) return;
+		if (said?.challenge !== asked.challenge) return;
+		(event.source as Window | null)?.postMessage({ quickfixTook: asked.challenge }, event.origin);
+		decided(said);
+	});
+	// Another tab of this app was connected: this one is too.
+	addEventListener("storage", ({ key, newValue }) => {
+		if (key !== TOKEN || !newValue || token !== "") return;
+		if (view === "connect") {
+			connected(newValue);
+			draw();
+		} else token = newValue;
+	});
 	if (token !== "") {
 		document.documentElement.append(host);
 		begin();
 	}
-	asked();
+	called();
 }
 
 /** The script as a page loads it. */

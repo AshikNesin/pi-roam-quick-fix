@@ -1,4 +1,4 @@
-// The plugin's rows: apps, one-time pairing codes, devices (their token's hash only) and captures. Server code of this
+// The plugin's rows: apps, one-time links, devices (their token's hash only) and captures. Server code of this
 // plugin only: it checks no caller.
 import {
 	and,
@@ -13,6 +13,7 @@ import {
 	int,
 	json,
 	lit,
+	lt,
 	method,
 	nul,
 	obj,
@@ -28,7 +29,17 @@ import {
 	union,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { Action, type AppKind, CaptureKind, CaptureState, Context, FIRST_SETTINGS, Settings } from "./contract.ts";
+import {
+	Action,
+	type AppKind,
+	CaptureKind,
+	CaptureState,
+	Context,
+	FIRST_SETTINGS,
+	Devices as MayDevices,
+	Settings,
+	ShipBy,
+} from "./contract.ts";
 import { quickfixPlugin } from "./plugin.ts";
 
 export type AppId = IdOf<typeof AppKind>;
@@ -148,22 +159,56 @@ export const AppsV1 = quickfixPlugin.table("apps", {
 	columns: { app: AppId, workspace: WorkspaceId, owner: PersonId, settings: json(FirstSettings, { version: 1 }) },
 	key: ["app"],
 });
-const Apps = evolveTable(AppsV1, (t) =>
+/** The settings 0.2.0 and 0.3.0 stored: all but the web app's address. */
+const SecondSettings = obj({
+	folder: str({ max: 1_000 }),
+	base: str({ max: 200 }),
+	setup: str({ max: 2_000 }),
+	check: str({ max: 2_000 }),
+	instructions: str({ max: 4_000 }),
+	host: str({ max: 253 }),
+	onIssue: Action,
+	onRequest: Action,
+	onOther: Action,
+	shipBy: ShipBy,
+	maxLines: int({ min: 1, max: 10_000 }),
+	protect: str({ max: 4_000 }),
+	devices: MayDevices,
+});
+const { site: _site, ...SECOND_SETTINGS } = FIRST_SETTINGS;
+export const AppsV2 = evolveTable(AppsV1, (t) =>
 	t.json(
 		"settings",
-		json(Settings, {
+		json(SecondSettings, {
 			version: 2,
-			migrate: (old) => ({ ...FIRST_SETTINGS, ...(old as Static<typeof FirstSettings>) }),
+			migrate: (old) => ({ ...SECOND_SETTINGS, ...(old as Static<typeof FirstSettings>) }),
 		}),
 	),
 );
-const Codes = quickfixPlugin.table("codes", {
+const Apps = evolveTable(AppsV2, (t) =>
+	t.json(
+		"settings",
+		json(Settings, {
+			version: 3,
+			migrate: (old) => ({ ...FIRST_SETTINGS, ...(old as Static<typeof SecondSettings>) }),
+		}),
+	),
+);
+/** Named for the typed codes it held up to 0.3.0. */
+const LinksV1 = quickfixPlugin.table("codes", {
 	version: 1,
 	columns: { hash: str(), app: AppId, name: str(), until: EpochMs },
 	key: ["hash"],
 	indexes: { by_app: ["app"] },
 });
-const Devices = quickfixPlugin.table("devices", {
+const Links = evolveTable(LinksV1, (t) =>
+	t
+		.add("origin", str({ default: "" }))
+		.add("challenge", str({ default: "" }))
+		.add("used", int({ default: 0 }))
+		.index("by_challenge", ["challenge", "hash"]),
+);
+export const Devices = quickfixPlugin.table("devices", {
 	version: 1,
 	columns: { id: str(), app: AppId, name: str(), hash: str(), pairedAt: EpochMs, seenAt: EpochMs },
 	key: ["id"],
@@ -204,6 +249,25 @@ const Captures = evolveTable(CapturesV1, (t) =>
 		.index("by_device", ["deviceId", "at", "id"]),
 );
 
+/** A one-time secret an owner made: a link's, or an approved browser's grant. Its hash only. */
+const NewLink = obj({
+	hash: str(),
+	app: AppId,
+	/** `""`: whatever opens it names itself. */
+	name: str(),
+	until: EpochMs,
+	/** The one site a browser may use it on; `""`: none, only a sender that is no browser. */
+	origin: str(),
+	/** A grant's: the hash of the secret the asking browser holds. `""` for a link. */
+	challenge: str(),
+	/** The web app's address from now on; `""` leaves it. */
+	site: str(),
+});
+/** Why a one-time secret isn't taken. */
+const Refused = oneOf("unknown", "used", "expired", "elsewhere");
+/** How long a used or old one is kept, to say which it was. */
+const KEPT_MS = 24 * 60 * 60_000;
+
 /** Every row and every write. */
 export const Store = quickfixPlugin.local("store", {
 	version: 1,
@@ -221,9 +285,13 @@ export const Store = quickfixPlugin.local("store", {
 		addApp: method(obj({ app: AppId, workspace: WorkspaceId, owner: PersonId })),
 		configure: method(obj({ app: AppId, settings: Settings })),
 		removeApp: method(obj({ app: AppId })),
-		addCode: method(obj({ hash: str(), app: AppId, name: str(), until: EpochMs })),
-		/** Trades a code for a device, once; `null` for a wrong, used or old one. */
-		redeem: method(obj({ code: str(), device: str(), token: str() }), union([DeviceRow, nul()])),
+		/** Adds a one-time secret; `false` when its browser's request was approved before. */
+		addLink: method(NewLink, union([lit(true), lit(false)])),
+		/** Trades a one-time secret for a device, once. `called`: the device's name when the owner gave none. */
+		redeem: method(
+			obj({ hash: str(), origin: str(), challenge: str(), called: str(), device: str(), token: str() }),
+			union([DeviceRow, obj({ refused: Refused })]),
+		),
 		/** The device whose token hashes to `hash`, marked seen. */
 		deviceOf: method(obj({ hash: str() }), union([DeviceRow, nul()])),
 		removeDevice: method(obj({ app: AppId, device: str() })),
@@ -264,7 +332,7 @@ const written = (row: CaptureRow) => ({ ...row, session: row.session ?? "" }) as
 export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(Store, (_params, self) => {
 		const apps = self.table(Apps);
-		const codes = self.table(Codes);
+		const links = self.table(Links);
 		const devices = self.table(Devices);
 		const captures = self.table(Captures);
 		return {
@@ -320,26 +388,41 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			removeApp: ({ app }, ctx) =>
 				self.tx(async (tx) => {
 					tx.delete(apps, { app });
-					tx.deleteWhere(codes, (row) => eq(row.app, app));
+					tx.deleteWhere(links, (row) => eq(row.app, app));
 					tx.deleteWhere(devices, (row) => eq(row.app, app));
 					tx.deleteWhere(captures, (row) => eq(row.app, app));
 					return null;
 				}, ctx),
-			addCode: (row, ctx) =>
+			addLink: ({ site, ...row }, ctx) =>
 				self.tx(async (tx) => {
-					// One code open per app: a new one ends the one before.
-					tx.deleteWhere(codes, (old) => eq(old.app, row.app));
-					tx.put(codes, row);
-					return null;
+					const app = await tx.get(apps, { app: row.app });
+					if (app === undefined) return false as const;
+					if (row.challenge !== "") {
+						const same = query(Links).where((old) => eq(old.challenge, row.challenge));
+						if ((await tx.page(links, same, 1)).items.length > 0) return false as const;
+					} else {
+						// One link open per app: a new one ends the one before. A browser's approval stays.
+						tx.deleteWhere(links, (old) => and(eq(old.app, row.app), eq(old.challenge, ""), eq(old.used, 0)));
+					}
+					tx.deleteWhere(links, (old) => lt(old.until, (epochNow() - KEPT_MS) as EpochMs));
+					tx.put(links, { ...row, used: 0 });
+					if (site !== "") tx.update(apps, { app: row.app }, { settings: { ...app.settings, site } });
+					return true as const;
 				}, ctx),
-			redeem: ({ code, device, token }, ctx) =>
+			redeem: ({ hash, origin, challenge, called, device, token }, ctx) =>
 				self.tx(async (tx) => {
-					const row = await tx.get(codes, { hash: code });
-					if (row === undefined) return null;
-					tx.delete(codes, { hash: code });
+					const row = await tx.get(links, { hash });
+					// A grant without its browser's secret reads as a wrong one, and is still there for that browser.
+					if (row === undefined || row.challenge !== challenge) return { refused: "unknown" as const };
+					// A browser always names its site. What names none is no browser, and has no part in an approval.
+					if (origin === "" ? row.challenge !== "" : origin !== row.origin)
+						return { refused: "elsewhere" as const };
 					const now = epochNow();
-					if (row.until < now) return null;
-					const made = { id: device, app: row.app, name: row.name, hash: token, pairedAt: now, seenAt: now };
+					if (row.used === 1) return { refused: "used" as const };
+					if (row.until < now) return { refused: "expired" as const };
+					tx.update(links, { hash }, { used: 1 });
+					const name = row.name === "" ? called : row.name;
+					const made = { id: device, app: row.app, name, hash: token, pairedAt: now, seenAt: now };
 					tx.put(devices, made);
 					return made;
 				}, ctx),

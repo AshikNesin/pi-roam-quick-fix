@@ -14,16 +14,17 @@ import {
 	type PersonId,
 	type PiRoamPrincipal,
 } from "@earendil-works/pi-roam/v1";
-import { OwnerAccess, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { admitOwner, hashToken, newToken, OwnerAccess, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { CHALLENGE, Connect, LINK_HASH, LINK_MS, siteAddress, siteOrigin } from "./connect.ts";
 import { AppKind, Reports, type Settings, SHOWN } from "./contract.ts";
-import { codeHash, dropImages, newCode, serveIntake } from "./intake.ts";
+import { dropImages, serveIntake } from "./intake.ts";
 import { messages } from "./messages.ts";
 import { approved, confirmed, replied, shipped } from "./moves.ts";
 import { type Place, serveRunner } from "./runner.ts";
 import { type AppId, type CaptureRow, type Patch, Store, serveStore } from "./store.ts";
 
-/** How long a pairing code works. */
-const CODE_MS = 10 * 60_000;
+/** How long an approval works: the page that asked takes it at once. */
+const GRANT_MS = 2 * 60_000;
 
 /** `caller` as an owner of the Pi: an app's commands run as the Pi does, so a project's Admin isn't enough. */
 async function ownerOf(caller: Caller, ctx: Ctx<PiRoamPrincipal>): Promise<PersonId> {
@@ -33,6 +34,9 @@ async function ownerOf(caller: Caller, ctx: Ctx<PiRoamPrincipal>): Promise<Perso
 	}
 	throw forbidden("quickfix: only an owner of this Pi changes an app", { message: messages.message("ownerOnly") });
 }
+
+const badSite = () =>
+	invalid("args", "quickfix: the web app's address can't be read", { message: messages.message("badSite") });
 
 /** The settings as kept: trimmed, the host a bare name. */
 function checked(settings: Settings): Settings {
@@ -52,7 +56,9 @@ function checked(settings: Settings): Settings {
 	if (trimmed.base.startsWith("-")) {
 		throw invalid("args", "quickfix: that is no branch name", { message: messages.message("badBase") });
 	}
-	return { ...trimmed, host };
+	const site = trimmed.site === "" ? "" : siteAddress(trimmed.site);
+	if (site === undefined) throw badSite();
+	return { ...trimmed, host, site };
 }
 
 const shown = (row: CaptureRow) => ({
@@ -116,12 +122,17 @@ export default defineFacet((host) => {
 					await ownerOf(caller, ctx);
 					return store.configure({ app, settings: checked(settings) }, ctx);
 				},
-				pair: async ({ name }, ctx) => {
+				pair: async ({ name, site: typed }, ctx) => {
 					await ownerOf(caller, ctx);
-					const code = newCode();
-					const until = (epochNow() + CODE_MS) as EpochMs;
-					await store.addCode({ hash: codeHash(code), app, name, until }, ctx);
-					return { code, until };
+					const site = typed.trim() === "" ? "" : siteAddress(typed);
+					if (site === undefined) throw badSite();
+					// 128 bits: plenty for ten minutes, and a shorter link is a QR code easier to scan.
+					const secret = newToken(16);
+					const until = (epochNow() + LINK_MS) as EpochMs;
+					const origin = site === "" ? "" : new URL(site).origin;
+					const row = { hash: hashToken(secret), app, name: name.trim(), until, origin, challenge: "", site };
+					await store.addLink(row, ctx);
+					return { link: `${site}${LINK_HASH}${secret}`, until };
 				},
 				unpair: async ({ device }, ctx) => {
 					await ownerOf(caller, ctx);
@@ -209,6 +220,57 @@ export default defineFacet((host) => {
 			await store.removeApp({ app }, ctx);
 		},
 	});
+
+	host.serve(
+		Connect,
+		(_params, _principal, _admitted, self) => {
+			const store = self.get(Store, {});
+			const things = self.get(Things, {});
+			return {
+				apps: async (_all, ctx) => {
+					const { items } = await store.apps.all.page({}, 200, ctx);
+					return Promise.all(
+						items.map(async ({ app, settings }) => ({
+							app,
+							name: (await things.nameOf({ thing: app }, ctx)) ?? "",
+							site: settings.site,
+						})),
+					);
+				},
+				approve: async ({ app: id, name, origin, challenge }, ctx) => {
+					if (siteOrigin(origin) === undefined || !CHALLENGE.test(challenge) || name.trim() === "") {
+						throw invalid("args", "quickfix: the request can't be read", {
+							message: messages.message("badRequest"),
+						});
+					}
+					const app = (await store.apps.one.page({ app: id as AppId }, 1, ctx)).items[0];
+					if (app === undefined) throw invalid("args", "quickfix: this app is gone");
+					const { site } = app.settings;
+					const grant = newToken();
+					const until = (epochNow() + GRANT_MS) as EpochMs;
+					const added = await store.addLink(
+						{
+							hash: hashToken(grant),
+							app: app.app,
+							name: name.trim(),
+							until,
+							origin,
+							challenge,
+							// The first site is the app's, until its owner says otherwise.
+							site: site === "" ? `${origin}/` : "",
+						},
+						ctx,
+					);
+					if (!added) {
+						throw invalid("args", "quickfix: approved before", { message: messages.message("approvedBefore") });
+					}
+					// Never an address from the request: a path chosen by whoever asked could lead on to another site.
+					return { grant, back: site !== "" && new URL(site).origin === origin ? site : `${origin}/` };
+				},
+			};
+		},
+		{ admit: admitOwner },
+	);
 
 	host.serve(
 		Reports,

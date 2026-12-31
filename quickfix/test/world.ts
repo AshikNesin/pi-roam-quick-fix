@@ -30,13 +30,14 @@ import {
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
+import { Connect } from "../connect.ts";
 import { AppKind, type Capture, FIRST_SETTINGS, REPORT_TOOL, type Settings } from "../contract.ts";
 import { quickfixPlugin } from "../plugin.ts";
 import { type AppId, Store } from "../store.ts";
 
 export const ROOT = fileURLToPath(new URL("../", import.meta.url));
 export const FEEDBACK = quickfixPlugin.route("api/v1/feedback");
-export const PAIR = quickfixPlugin.route("api/v1/pair");
+export const CONNECT = quickfixPlugin.route("api/v1/connect");
 export const PNG = Buffer.from(
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
 	"base64",
@@ -175,8 +176,8 @@ export async function world(
 		});
 
 	const pair = async (name = "Phone"): Promise<string> => {
-		const { code } = await holding((held, ctx) => held.pair({ name }, ctx));
-		const { status, body } = await call("POST", PAIR, { body: { code } });
+		const { link } = await holding((held, ctx) => held.pair({ name, site: "" }, ctx));
+		const { status, body } = await call("POST", CONNECT, { body: { link } });
 		if (status !== 201) throw new Error(`pairing answered ${status}: ${JSON.stringify(body)}`);
 		return (body.data as { token: string }).token;
 	};
@@ -213,7 +214,14 @@ export async function world(
 			.data as { devices: string; captures: Record<string, unknown>[] };
 	/** The captures as they are kept, with what came along. */
 	const captures = () => asServer(async (ctx) => (await ctx.get(Store, {})).captures.ofApp.page({ app }, 20, ctx));
+	/** An owner's approval of a browser, as its page asks for it. */
+	const approve = (origin: string, challenge: string, who: PagePerson = owner) =>
+		as(who, async (ctx) => {
+			const held = await ctx.get(Connect, {});
+			return held.approve({ app, name: "Chrome on Mac", origin, challenge }, ctx);
+		});
 	return {
+		approve,
 		captures,
 		get t() {
 			return t;
