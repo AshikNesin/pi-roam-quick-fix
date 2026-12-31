@@ -299,8 +299,13 @@ function sheet(): void {
 	}
 
 	function record(): void {
+		/** Safari's and Firefox's stacks leave the message out. */
+		const told = (value: unknown): string => {
+			const stack = value instanceof Error ? (value.stack ?? "") : "";
+			return stack.includes(String(value)) ? stack : `${String(value)}\n${stack}`.trim();
+		};
 		const add = (level: string, value: unknown) => {
-			const text = value instanceof Error ? (value.stack ?? String(value)) : String(value);
+			const text = told(value);
 			// An address in a stack may hold what `bare` leaves out.
 			const plain = text.replace(/(https?:\/\/[^\s?#)]+)\?[^\s:)]*/g, "$1");
 			errors.push({ level, text: plain.slice(0, 600) });
@@ -312,10 +317,7 @@ function sheet(): void {
 		addEventListener("unhandledrejection", (event) => add("unhandled", event.reason));
 		const { error } = console;
 		console.error = (...words: unknown[]) => {
-			add(
-				"console",
-				words.map((word) => (word instanceof Error ? (word.stack ?? String(word)) : String(word))).join(" "),
-			);
+			add("console", words.map(told).join(" "));
 			error.apply(console, words);
 		};
 		try {
@@ -733,11 +735,11 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 			return box(
 				"Connect this browser",
 				busy && quiet(again === undefined ? "Looking for your Pi…" : "Connecting…"),
-				!busy &&
-					location.protocol === "https:" &&
+				// Also while it looks: the browser's question is open then.
+				location.protocol === "https:" &&
 					from.protocol === "http:" &&
 					quiet(
-						`This page is on https and your Pi at ${from.origin}. Allow access to your local network if the browser asks. Safari never allows it: give your Pi an https address.`,
+						`This page is on https and your Pi at ${from.origin}. If your browser asks to access other apps on this device, or your local network, allow it. If you said no before, change it in the browser's settings for this site. Safari never allows it: give your Pi an https address.`,
 					),
 				!busy && button("Try again", () => void (again === undefined ? act(whereTo) : trade(again)), true),
 			);

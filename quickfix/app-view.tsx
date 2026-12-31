@@ -317,22 +317,37 @@ function OneTimeLink({ host, link, until }: { host: string; link: string; until:
 	}, [until]);
 	if (over) return <Text className={styles.muted}>{t("linkOver")}</Text>;
 	const opens = !link.startsWith("#");
-	const here = opens && isLoopback(new URL(link));
+	const site = opens ? new URL(link) : undefined;
+	const here = site !== undefined && isLoopback(site);
+	// Where the sheet finds the Pi: a phone that opens the link would look for it on itself.
+	const pi = originOf(host);
+	const piHere = isLoopback(new URL(pi));
 	const body = JSON.stringify({ link });
-	const curl = `curl -H 'content-type: application/json' -d '${body}' ${originOf(host)}${quickfixPlugin.route("api/v1/connect")}`;
+	const curl = `curl -H 'content-type: application/json' -d '${body}' ${pi}${quickfixPlugin.route("api/v1/connect")}`;
 	return (
 		<div className={styles.link}>
 			{opens && (
 				<>
-					<Text className={styles.muted}>{t(here ? "linkHere" : "linkNote", when(until))}</Text>
+					<Text className={styles.muted}>
+						{here
+							? t("linkHere", when(until))
+							: piHere
+								? t("linkPiHere", when(until), pi)
+								: t("linkNote", when(until))}
+					</Text>
+					{piHere && !here && site?.protocol === "https:" && (
+						<Text className={styles.muted}>{t("linkAllow")}</Text>
+					)}
 					<Stack align="center" direction="row" gap="xSmall">
 						<Input aria-label={t("link")} className={styles.address} readOnly value={link} />
 						<CopyButton density="compact" value={link} />
 					</Stack>
-					{!here && <QrCode label={t("linkCode")} text={link} />}
+					{!here && !piHere && <QrCode label={t("linkCode")} text={link} />}
 				</>
 			)}
-			<Text className={styles.muted}>{opens ? t("linkCurl") : t("linkOnlyCurl", when(until))}</Text>
+			<Text className={styles.muted}>
+				{opens ? t(piHere ? "linkCurlHere" : "linkCurl") : t("linkOnlyCurl", when(until))}
+			</Text>
 			<Stack align="center" direction="row" gap="xSmall">
 				<code className={styles.branch}>{curl}</code>
 				<CopyButton density="compact" value={curl} />

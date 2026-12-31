@@ -57,9 +57,13 @@ export const messages = quickfixPlugin.messages({
 		linkNote: (until: string) => `Open it on the other device. It works once, until ${until}.`,
 		linkHere: (until: string) =>
 			`Open it in another browser on this computer: other devices can't reach this address. It works once, until ${until}.`,
+		linkPiHere: (until: string, pi: string) =>
+			`Open it in another browser on this computer. It works once, until ${until}. Other devices can't reach your Pi at ${pi}: first set a Tunnel host name in Settings, or open Pi Roam at its public address, and put the tag shown there in your web app.`,
+		linkAllow: "If the browser asks to access other apps on this device, allow it. Safari can't open this link.",
 		linkCode: "The link as a QR code",
 		linkOver: "That link is too old. Make a new one.",
 		linkCurl: "For curl or an iPhone Shortcut, get a token with it instead:",
+		linkCurlHere: "For curl on this computer, get a token with it instead:",
 		linkOnlyCurl: (until: string) => `Without a web app address it works only here, once, until ${until}:`,
 		connect: "Connect a browser",
 		connectNote:

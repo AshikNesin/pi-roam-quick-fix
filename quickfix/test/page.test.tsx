@@ -14,7 +14,9 @@ it("pairs a device and shows what it sends", async () => {
 	await page.user.click(page.screen.getByRole("button", { name: "Pair a device" }));
 	const { value: link } = await page.screen.findByRole<HTMLInputElement>("textbox", { name: "One-time link" });
 	assert.match(link, /^https:\/\/shop\.example\.com\/#quickfix=/);
-	page.screen.getByRole("img", { name: "The link as a QR code" });
+	// The Pi is at a loopback address here, which no phone reaches.
+	page.screen.getByText(/^Open it in another browser on this computer\..*Tunnel host name/);
+	assert.equal(page.screen.queryByRole("img", { name: "The link as a QR code" }), null);
 	// As the command beside it does, which no site stands behind.
 	const command = page.screen.getByText(/^curl /).textContent!;
 	assert.ok(command.includes(JSON.stringify({ link })) && command.endsWith(quickfixPlugin.route("api/v1/connect")));

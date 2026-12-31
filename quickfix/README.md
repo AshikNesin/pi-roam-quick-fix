@@ -122,7 +122,9 @@ Pi Roam asks you to sign in first, the approval comes after it.
 
 **A phone, or a browser that isn't signed in to Pi Roam.** On the app's page, press **Pair a device** and open the link on the
 other device, or scan its QR code. It connects that browser at once, one time, within 10 minutes. The link opens at the
-**Web app address**, which is kept from the first browser you approve; change it there or in the settings.
+**Web app address**, which is kept from the first browser you approve; change it there or in the settings. Another device
+also has to reach your Pi: while Pi Roam is open at `http://127.0.0.1` and no [tunnel](#reach-it-from-outside) is set, the
+link works only on this computer and has no QR code.
 
 ![A one-time link with its QR code, and the same link for curl](./images/link.png)
 
@@ -133,8 +135,10 @@ other device, or scan its QR code. It connects that browser at once, one time, w
 - Through a [tunnel](#reach-it-from-outside) the approval opens at Pi Roam's own address: the first host name of its
   **Public address**, else `http://127.0.0.1`, which only the computer your Pi runs on can reach. Use a one-time link on
   other devices.
-- A web app on https reaches a Pi at `http://127.0.0.1` only where the browser allows it: Chrome asks for access to your
-  local network, and Safari refuses. A tunnel gives your Pi an https address.
+- A web app that is online reaches a Pi at `http://127.0.0.1` only where the browser allows it: Chrome asks to "access other
+  apps and services on this device", and Safari refuses. With the tag from your Pi, Chrome asks every visitor, and no sheet
+  shows until it is allowed. Serve `quickfix.js` from your app or the CDN with `data-pi`, and only a browser that connects
+  is asked. A tunnel gives your Pi an https address, and nobody is asked.
 
 ## Send
 

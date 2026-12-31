@@ -1,13 +1,19 @@
 // The sheet in a real browser, on an app of another origin with a strict content security policy.
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer, type RequestListener } from "node:http";
+import { createServer as createSecureServer } from "node:https";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as CONTEXT } from "@earendil-works/pi-roam/v1";
 import { MySignIns } from "@earendil-works/pi-roam/v1/sign-in";
 import { type PagePerson, person } from "@earendil-works/pi-roam/v1/testing";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
 import { quickfixPlugin } from "../plugin.ts";
+import { WIDGET } from "../widget.ts";
 import { git, reports, shell, type World, world } from "./world.ts";
 
 const COMMA = "Prices of a thousand and more have a comma now.";
@@ -19,7 +25,12 @@ let url: string;
 let pi: string;
 let release = "0000000";
 
-const shop = createServer((request, response) => {
+const serve: RequestListener = (request, response) => {
+	if (request.url === "/quickfix.js") {
+		response.setHeader("content-type", "text/javascript; charset=utf-8");
+		return void response.end(WIDGET);
+	}
+	const own = request.url!.startsWith("/own");
 	if (request.url!.startsWith("/broken")) return void response.writeHead(500).end();
 	response.setHeader("content-type", "text/html");
 	response.setHeader(
@@ -29,8 +40,9 @@ const shop = createServer((request, response) => {
 	response.end(`<!doctype html><title>Shop</title><h1>Your cart</h1><p data-testid="total">$1242</p>
 <input aria-label="Card number" value="4111 1111"><button>Pay</button>
 <script nonce="a">setTimeout(() => { throw new Error("rate is undefined") }, 50); fetch("/broken?secret=1")</script>
-<script src="${pi}${quickfixPlugin.route("quickfix.js")}" data-release="${release}" async></script>`);
-});
+<script src="${own ? "/quickfix.js" : pi + quickfixPlugin.route("quickfix.js")}" ${own ? `data-pi="${pi}"` : ""} data-release="${release}" async></script>`);
+};
+const shop = createServer(serve);
 
 before(async () => {
 	w = await world(
@@ -47,8 +59,7 @@ before(async () => {
 	pi = `http://127.0.0.1:${w.t.port}`;
 	await new Promise<void>((resolve) => shop.listen(0, "127.0.0.1", resolve));
 	url = `http://localhost:${(shop.address() as AddressInfo).port}/cart?user=7`;
-	const executablePath = process.env.CHROMIUM_BIN;
-	browser = await chromium.launch(executablePath === undefined ? { channel: "chrome" } : { executablePath });
+	browser = await launch();
 	page = await (await fresh()).newPage();
 });
 after(async () => {
@@ -56,6 +67,11 @@ after(async () => {
 	shop.close();
 	await w?.close();
 });
+
+function launch(args: string[] = []): Promise<Browser> {
+	const executablePath = process.env.CHROMIUM_BIN;
+	return chromium.launch({ args, ...(executablePath === undefined ? { channel: "chrome" } : { executablePath }) });
+}
 
 /** A browser of its own: nothing stored, nobody signed in. */
 async function fresh(): Promise<BrowserContext> {
@@ -74,8 +90,8 @@ async function signIn(context: BrowserContext, who: PagePerson = w.owner): Promi
 }
 
 /** Opens the sheet to connect and presses Connect; answers the approval's tab. */
-async function ask(from: Page): Promise<Page> {
-	await from.goto(`${url}#quickfix`);
+async function ask(from: Page, at = url): Promise<Page> {
+	await from.goto(`${at}#quickfix`);
 	const opened = from.waitForEvent("popup");
 	await from.getByRole("button", { name: "Connect", exact: true }).click();
 	return opened;
@@ -205,6 +221,103 @@ describe("connecting a browser", () => {
 		await late.getByText("That link was used already.").waitFor();
 		await late.getByRole("button", { name: "Connect", exact: true }).waitFor();
 		for (const one of [context, phone.context(), late.context()]) await one.close();
+	});
+});
+
+it("shows a QR code only where another device reaches the Pi", async () => {
+	const context = await fresh();
+	const pages = await signIn(context);
+	const make = async () => {
+		await pages.goto(`${pi}/at/w/${w.project}/t/${w.app}`);
+		await pages.getByRole("textbox", { name: "Web app address" }).fill("https://shop.example.com");
+		await pages.getByRole("button", { name: "Pair a device" }).click();
+		await pages.getByRole("textbox", { name: "One-time link" }).waitFor();
+	};
+	const code = pages.getByRole("img", { name: "The link as a QR code" });
+	const host = (name: string) => w.holding((held, ctx) => held.configure({ ...held.settings.value, host: name }, ctx));
+	await make();
+	await pages.getByText(`Other devices can't reach your Pi at ${pi}`).waitFor();
+	assert.deepEqual([await code.count(), await pages.getByText("on the other device").count()], [0, 0]);
+	await host("fix.example.com");
+	await make();
+	await pages.getByText("Open it on the other device.").waitFor();
+	await code.waitFor();
+	await host("");
+	await context.close();
+});
+
+/** Chrome guards this computer only from pages that come from elsewhere: it is told that this one does. */
+describe("an https app, with the Pi on http on this computer", () => {
+	let secure: ReturnType<typeof createSecureServer>;
+	let chrome: Browser;
+	let site: string;
+	before(async () => {
+		const folder = await mkdtemp(join(tmpdir(), "quickfix-tls-"));
+		const [key, cert] = [join(folder, "key.pem"), join(folder, "cert.pem")];
+		const make = "req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=shop.example.com";
+		execFileSync("openssl", [...make.split(" "), "-keyout", key, "-out", cert], { stdio: "ignore" });
+		secure = createSecureServer({ key: await readFile(key), cert: await readFile(cert) }, serve);
+		await rm(folder, { recursive: true });
+		await new Promise<void>((resolve) => secure.listen(0, "127.0.0.1", resolve));
+		const { port } = secure.address() as AddressInfo;
+		site = `https://shop.example.com:${port}`;
+		chrome = await launch([
+			"--host-resolver-rules=MAP shop.example.com 127.0.0.1",
+			`--ip-address-space-overrides=127.0.0.1:${port}=public`,
+		]);
+	});
+	after(async () => {
+		await chrome?.close();
+		secure?.close();
+	});
+	const visitor = async (allowed: boolean) => {
+		const context = await chrome.newContext({ ignoreHTTPSErrors: true });
+		context.setDefaultTimeout(10_000);
+		if (allowed) await context.grantPermissions(["local-network-access"], { origin: site });
+		return context;
+	};
+
+	it("connects once the browser allows it, by approval and by link", async () => {
+		const context = await visitor(true);
+		await (await signIn(context)).close();
+		const app = await context.newPage();
+		const approval = await ask(app, `${site}/cart`);
+		await approval.getByText(site, { exact: true }).waitFor();
+		const closed = approval.waitForEvent("close");
+		await approval.getByRole("button", { name: "Approve" }).click();
+		await closed;
+		await connected(app);
+		assert.equal(new URL(app.url()).hash, "");
+		const { link } = await w.holding((held, ctx) => held.pair({ name: "Second", site: `${site}/cart` }, ctx));
+		const other = await (await visitor(true)).newPage();
+		await other.goto(link);
+		await connected(other);
+		assert.equal(new URL(other.url()).hash, "");
+		for (const one of [context, other.context()]) await one.close();
+	});
+
+	it("comes back over https after signing in", async () => {
+		const context = await visitor(true);
+		const app = await context.newPage();
+		await ask(app, `${site}/cart`);
+		const tab = await signIn(context);
+		await tab.getByRole("button", { name: "Approve" }).click();
+		await connected(tab);
+		assert.equal(new URL(tab.url()).origin, site);
+		await connected(app);
+		await context.close();
+	});
+
+	it("says what to allow when the browser doesn't", async () => {
+		const context = await visitor(false);
+		const app = await context.newPage();
+		await app.goto(`${site}/own#quickfix`);
+		await app.getByText("Your Pi isn't reachable.").waitFor();
+		await app.getByText(/access other apps on this device.*allow it/).waitFor();
+		await context.grantPermissions(["local-network-access"], { origin: site });
+		await app.getByRole("button", { name: "Try again" }).click();
+		await app.getByRole("button", { name: "Connect", exact: true }).waitFor();
+		await context.close();
 	});
 });
 
