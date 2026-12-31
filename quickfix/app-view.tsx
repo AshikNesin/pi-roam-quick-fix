@@ -1,17 +1,17 @@
 // An app's captures, newest first, each with what it needs from you, and the devices that may send.
+import { Button, ButtonLink, Chip, CopyButton, Input, Stack, Strong, Text } from "@earendil-works/elanor-react";
+import { type EpochMs, isLoopback } from "@earendil-works/pi-roam/v1";
 import {
-	Button,
-	ButtonLink,
-	Chip,
-	CodeSnippet,
-	CopyButton,
-	Input,
-	Stack,
-	Strong,
-	Text,
-} from "@earendil-works/elanor-react";
-import { ErrorLine, type ThingViewProps, useAction, useLinkHref, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
+	ErrorLine,
+	InputRow,
+	RowList,
+	type ThingViewProps,
+	useAction,
+	useLinkHref,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
+import { QrCode } from "@earendil-works/pi-roam/v1/web/things";
+import { useEffect, useState } from "react";
 import type { AppKind, Capture, CaptureState, Device } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { quickfixPlugin } from "./plugin.ts";
@@ -60,7 +60,7 @@ export function AppScreen({ held }: Props) {
 					{all ? t("hideDone") : t("showDone", done)}
 				</Button>
 			)}
-			<Devices devices={devices} held={held} host={settings.host} />
+			<Devices devices={devices} held={held} host={settings.host} site={settings.site} />
 			{edit !== undefined && <Sheet host={settings.host} />}
 		</div>
 	);
@@ -220,19 +220,31 @@ function Sheet({ host }: { host: string }) {
 	);
 }
 
-function Devices({ devices, held, host }: { devices: readonly Device[]; held: Held; host: string }) {
+function Devices({
+	devices,
+	held,
+	host,
+	site,
+}: {
+	devices: readonly Device[];
+	held: Held;
+	host: string;
+	site: string;
+}) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	const edit = held.can.edit;
 	const [name, setName] = useState("");
-	const [code, setCode] = useState<{ code: string; until: number; known: readonly string[] }>();
-	const origin = originOf(host);
+	const [typed, setTyped] = useState<string>();
+	const address = typed ?? site;
+	const [made, setMade] = useState<{ link: string; until: EpochMs; known: readonly string[] }>();
 	const pair = async () => {
-		if (edit === undefined || name.trim() === "") return;
-		const result = await action.run((ctx) => edit.pair({ name: name.trim() }, ctx));
+		if (edit === undefined) return;
+		const result = await action.run((ctx) => edit.pair({ name: name.trim(), site: address.trim() }, ctx));
 		if (result.kind !== "done") return;
-		setCode({ ...result.value, known: devices.map((device) => device.id) });
+		setMade({ ...result.value, known: devices.map((device) => device.id) });
 		setName("");
+		setTyped(undefined);
 	};
 	return (
 		<section className={styles.devices}>
@@ -256,38 +268,90 @@ function Devices({ devices, held, host }: { devices: readonly Device[]; held: He
 			))}
 			{edit !== undefined && (
 				<form
-					className={styles.pair}
+					className={styles.link}
 					onSubmit={(event) => {
 						event.preventDefault();
 						void pair();
 					}}
 				>
-					<Input
-						aria-label={t("deviceName")}
-						maxLength={80}
-						onChange={(event) => setName(event.currentTarget.value)}
-						placeholder={t("deviceName")}
-						value={name}
-					/>
-					<Button disabled={name.trim() === ""} hierarchy="secondary" pending={action.pending} type="submit">
-						{t("pair")}
-					</Button>
+					<Text className={styles.muted}>{t("pairNote")}</Text>
+					<RowList>
+						<InputRow
+							label={t("site")}
+							onChange={setTyped}
+							onSubmit={() => void pair()}
+							placeholder="https://shop.example.com"
+							value={address}
+						/>
+						<InputRow
+							label={t("deviceName")}
+							onChange={(value) => setName(value.slice(0, 80))}
+							onSubmit={() => void pair()}
+							placeholder={t("noDeviceName")}
+							value={name}
+						/>
+					</RowList>
+					<Stack direction="row">
+						<Button hierarchy="secondary" pending={action.pending} type="submit">
+							{t("pair")}
+						</Button>
+					</Stack>
 				</form>
 			)}
 			{/* Gone once a new device took it. */}
-			{code !== undefined && devices.every((device) => code.known.includes(device.id)) && (
-				<Stack gap="xSmall">
-					<Stack align="center" direction="row" gap="xSmall">
-						<CodeSnippet aria-label={t("code")} variant="line">
-							{code.code}
-						</CodeSnippet>
-						<CopyButton density="compact" value={code.code} />
-					</Stack>
-					<Text className={styles.muted}>{t("codeNote", when(code.until))}</Text>
-					<code className={styles.branch}>{`${origin}${quickfixPlugin.route("api/v1/pair")}`}</code>
-				</Stack>
+			{made !== undefined && devices.every((device) => made.known.includes(device.id)) && (
+				<OneTimeLink host={host} key={made.link} link={made.link} until={made.until} />
 			)}
 			<ErrorLine text={action.error} />
 		</section>
+	);
+}
+
+/** A link just made: to open or scan elsewhere, and as the command that trades it for a token. */
+function OneTimeLink({ host, link, until }: { host: string; link: string; until: EpochMs }) {
+	const { t } = useMessages(messages);
+	const [over, setOver] = useState(false);
+	useEffect(() => {
+		const timer = setTimeout(() => setOver(true), Math.max(0, until - Date.now()));
+		return () => clearTimeout(timer);
+	}, [until]);
+	if (over) return <Text className={styles.muted}>{t("linkOver")}</Text>;
+	const opens = !link.startsWith("#");
+	const site = opens ? new URL(link) : undefined;
+	const here = site !== undefined && isLoopback(site);
+	// Where the sheet finds the Pi: a phone that opens the link would look for it on itself.
+	const pi = originOf(host);
+	const piHere = isLoopback(new URL(pi));
+	const body = JSON.stringify({ link });
+	const curl = `curl -H 'content-type: application/json' -d '${body}' ${pi}${quickfixPlugin.route("api/v1/connect")}`;
+	return (
+		<div className={styles.link}>
+			{opens && (
+				<>
+					<Text className={styles.muted}>
+						{here
+							? t("linkHere", when(until))
+							: piHere
+								? t("linkPiHere", when(until), pi)
+								: t("linkNote", when(until))}
+					</Text>
+					{piHere && !here && site?.protocol === "https:" && (
+						<Text className={styles.muted}>{t("linkAllow")}</Text>
+					)}
+					<Stack align="center" direction="row" gap="xSmall">
+						<Input aria-label={t("link")} className={styles.address} readOnly value={link} />
+						<CopyButton density="compact" value={link} />
+					</Stack>
+					{!here && !piHere && <QrCode label={t("linkCode")} text={link} />}
+				</>
+			)}
+			<Text className={styles.muted}>
+				{opens ? t(piHere ? "linkCurlHere" : "linkCurl") : t("linkOnlyCurl", when(until))}
+			</Text>
+			<Stack align="center" direction="row" gap="xSmall">
+				<code className={styles.branch}>{curl}</code>
+				<CopyButton density="compact" value={curl} />
+			</Stack>
+		</div>
 	);
 }

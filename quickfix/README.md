@@ -38,9 +38,7 @@ Only an owner of the Pi can add or change an app: its commands run as the Pi doe
    ![An app's settings](./images/settings.png)
 
 3. The project's session defaults need a model.
-4. On the app's page, give the device a name and press **Pair a device**. The code works once, for 10 minutes.
-
-   ![A pairing code below the paired devices](./images/pairing.png)
+4. Add the tag to [your web app](#in-your-web-app) and [connect your browser](#connect-a-browser).
 
 ## What happens to a capture
 
@@ -90,7 +88,7 @@ These bind this plugin's own shipping. An agent with a shell can do whatever you
    That is a Pi on this computer. For an app that is online, set the [tunnel](#reach-it-from-outside) up first: the app's page
    in Pi Roam then shows the tag with its address.
 
-2. In Pi Roam, **Pair a device**. Open your app with `#quickfix` at the end of its address and type the code.
+2. Open your app with `#quickfix` at the end of its address and [connect your browser](#connect-a-browser).
 3. To read plans and answers there, set **Paired devices may** to "Also read answers and reply".
 
 Your Pi serves the file, so it always fits your version, and every visitor's browser asks your Pi for it. While the Pi is off,
@@ -114,19 +112,49 @@ injected into your app could read it.
 An element's source file is found in development builds of Vue and of React up to 18, or from a `data-source` attribute.
 React 19 no longer tells it; there you get the component's name.
 
+## Connect a browser
+
+**The browser you use Pi Roam in.** Open your app with `#quickfix` at the end of its address and press **Connect**. Pi Roam
+opens in a new tab and shows the app, the site and the browser. Press **Approve**: the tab closes and the sheet is ready. If
+Pi Roam asks you to sign in first, the approval comes after it.
+
+![The approval in Pi Roam: the app, the site, the browser and the device's name](./images/pairing.png)
+
+**A phone, or a browser that isn't signed in to Pi Roam.** On the app's page, press **Pair a device** and open the link on the
+other device, or scan its QR code. It connects that browser at once, one time, within 10 minutes. The link opens at the
+**Web app address**, which is kept from the first browser you approve; change it there or in the settings. Another device
+also has to reach your Pi: while Pi Roam is open at `http://127.0.0.1` and no [tunnel](#reach-it-from-outside) is set, the
+link works only on this computer and has no QR code.
+
+![A one-time link with its QR code, and the same link for curl](./images/link.png)
+
+- Only an owner of the Pi can approve or make a link. Opening an approval changes nothing.
+- An approval is worth something only to the browser that asked, on the site you saw. If somebody else sent you the link,
+  approving it gives them nothing. Still, approve only what you just asked for.
+- A one-time link lets in whoever opens it first, so send it only to yourself. Until it is used, a newer one ends it.
+- Through a [tunnel](#reach-it-from-outside) the approval opens at Pi Roam's own address: the first host name of its
+  **Public address**, else `http://127.0.0.1`, which only the computer your Pi runs on can reach. Use a one-time link on
+  other devices.
+- A web app that is online reaches a Pi at `http://127.0.0.1` only where the browser allows it: Chrome asks to "access other
+  apps and services on this device", and Safari refuses. With the tag from your Pi, Chrome asks every visitor, and no sheet
+  shows until it is allowed. Serve `quickfix.js` from your app or the CDN with `data-pi`, and only a browser that connects
+  is asked. A tunnel gives your Pi an https address, and nobody is asked.
+
 ## Send
 
-Trade the code for a token, `data.token` in the answer. It is shown once; the Pi keeps only its hash.
+`curl` and shortcuts send with a token. **Pair a device** shows the command that trades the one-time link for one,
+`data.token` in the answer. It is shown once; the Pi keeps only its hash. With no **Web app address** you get the command
+alone.
 
 ```sh
-curl -H 'content-type: application/json' -d '{"code":"ABCDE-FGHJK"}' \
-  http://127.0.0.1:8799/x/io.nesin.quickfix/api/v1/pair
+curl -H 'content-type: application/json' -d '{"link":"https://shop.example.com/#quickfix=…"}' \
+  http://127.0.0.1:8799/x/io.nesin.quickfix/api/v1/connect
 ```
 
 Then send, with that token in `QUICKFIX_TOKEN`:
 
 ```sh
-curl -H "Authorization: Bearer $QUICKFIX_TOKEN" -F 'text=Prices have no comma' -F kind=issue -F image=@shot.png \
+curl -H "Authorization: Bearer $QUICKFIX_TOKEN" -F 'text=SAVE10 is not taken off the total' -F kind=issue -F image=@shot.png \
   http://127.0.0.1:8799/x/io.nesin.quickfix/api/v1/feedback
 ```
 
@@ -175,7 +203,7 @@ as cloudflared does. Everything else of the Pi stays off the internet.
    field `image` = Converted Image.
 5. **Show Notification** with the result.
 
-The token stands in the shortcut: don't share it. **Unpair** on the app's page ends it at once.
+Get the token [with `curl`](#send) first. It stands in the shortcut: don't share it. **Unpair** on the app's page ends it at once.
 
 ## Limits
 

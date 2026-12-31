@@ -4,23 +4,27 @@ import { it } from "node:test";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { AppView } from "../contract.ts";
 import { quickfixPlugin } from "../plugin.ts";
-import { addApp } from "./page.node.ts";
+import { addApp, trade } from "./page.node.ts";
 
 it("pairs a device and shows what it sends", async () => {
 	const page = await componentPage({ as: "owner" });
 	page.show(await addApp(page.team, page.person), AppView);
-	await page.user.type(await page.screen.findByRole("textbox", { name: "Device name" }), "Phone");
+	await page.user.type(await page.screen.findByRole("textbox", { name: "Web app address" }), "shop.example.com");
+	await page.user.type(page.screen.getByRole("textbox", { name: "Device name" }), "Phone");
 	await page.user.click(page.screen.getByRole("button", { name: "Pair a device" }));
-	const code = (await page.screen.findByText(/^\w{5}-\w{5}$/)).textContent;
-	const paired = await fetch(quickfixPlugin.route("api/v1/pair"), {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ code }),
-	});
+	const { value: link } = await page.screen.findByRole<HTMLInputElement>("textbox", { name: "One-time link" });
+	assert.match(link, /^https:\/\/shop\.example\.com\/#quickfix=/);
+	// The Pi is at a loopback address here, which no phone reaches.
+	page.screen.getByText(/^Open it in another browser on this computer\..*Tunnel host name/);
+	assert.equal(page.screen.queryByRole("img", { name: "The link as a QR code" }), null);
+	// As the command beside it does, which no site stands behind.
+	const command = page.screen.getByText(/^curl /).textContent!;
+	assert.ok(command.includes(JSON.stringify({ link })) && command.endsWith(quickfixPlugin.route("api/v1/connect")));
+	const paired = await trade(link);
 	assert.equal(paired.status, 201);
-	const { data } = (await paired.json()) as { data: { token: string } };
+	const { data } = paired.body as { data: { token: string } };
 	await page.screen.findByText("Phone");
-	assert.equal(page.screen.queryByText(String(code)), null);
+	assert.equal(page.screen.queryByText(/^curl /), null);
 	const body = new FormData();
 	body.set("text", "Dark mode please");
 	body.set("kind", "feature_request");

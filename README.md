@@ -3,14 +3,15 @@
 Send a bug or an improvement from any app you own to your [Pi](https://pi.dev/roam), and get back a checked change: a
 branch that passes your check command, shipped when you say so.
 
-[![Demo: a price without its comma is picked in a web shop, fixed on a branch, checked, shipped and confirmed](./docs/demo.webp)](./docs/demo.mp4)
+[![Demo: a browser is connected to Pi Roam with one approval; the total of a cart that ignores its discount code is then picked, fixed on a branch with a test, checked, shipped and confirmed](./docs/demo.webp)](./docs/demo.mp4)
 
-The real sheet and the real Pi Roam pages, on a sample shop with a scripted model; waits are cut. Click it for the sharper
-[video](./docs/demo.mp4).
+The real sheet and the real Pi Roam pages, on a sample shop with a scripted model; waits are cut, and the diff
+is the commit it shipped. Click it for the sharper
+[video](./docs/demo.mp4), with music.
 
 Point at what is wrong in your own web app:
 
-![A web shop with the Quick fix sheet open: the picked total, what is wrong with it, and what should happen](./quickfix/images/sheet.png)
+![A web shop with the Quick fix sheet open: the picked total and what is wrong with it](./quickfix/images/sheet.png)
 
 Then follow, answer and ship it there or in Pi Roam:
 
@@ -44,7 +45,23 @@ Point your web app at it with one line, on every page:
 ```
 
 That is your Pi on this computer; the app's page in Pi Roam shows the tag with your own address. Visitors see nothing: only a
-browser you paired does.
+browser you connected does. For an app that is online, set up a
+[tunnel](./quickfix/README.md#reach-it-from-outside) first, or Chrome asks every visitor for access to their device.
+
+## Connect your browser
+
+1. Open your app with `#quickfix` at the end of its address and press **Connect**.
+2. Pi Roam opens and shows which site and browser ask. Press **Approve**.
+
+There is no code to type, and that browser stays connected.
+
+![The approval in Pi Roam: the app, the site, the browser and the device's name](./quickfix/images/pairing.png)
+
+For a phone, press **Pair a device** on the app's page in Pi Roam and scan the QR code. The link works once, within 10
+minutes, and the phone has to reach your Pi, such as through the tunnel.
+[More on connecting](./quickfix/README.md#connect-a-browser).
+
+## More
 
 Setting up an app, the sheet for web apps, sending with `curl` or an iPhone Shortcut, shipping, the tunnel and the
 limits:

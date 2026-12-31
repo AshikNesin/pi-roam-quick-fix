@@ -1,4 +1,4 @@
-// What 0.1.0 stored is read by this version.
+// What 0.1.0 and 0.3.0 stored is read by this version.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,7 +21,7 @@ import {
 import { callerKey, openNodeSqliteDatabase } from "@earendil-works/pi-roam/v1/server";
 import { FIRST_SETTINGS } from "../contract.ts";
 import { quickfixPlugin } from "../plugin.ts";
-import { type AppId, AppsV1, CapturesV1, Store, serveStore } from "../store.ts";
+import { type AppId, AppsV1, AppsV2, CapturesV1, Devices, Store, serveStore } from "../store.ts";
 
 const app = "app-1" as AppId;
 const settings = {
@@ -115,6 +115,44 @@ it("keeps 0.1.0's apps and captures, and gives devices no more than they had", a
 					[kept!.text, kept!.state, kept!.action, kept!.deviceId, kept!.ship],
 					["Comma", "ready", "fix", "", ""],
 				);
+			},
+		);
+	} finally {
+		await rm(folder, { recursive: true, force: true });
+	}
+});
+
+it("keeps 0.3.0's settings and the browsers that are paired", async () => {
+	const folder = await mkdtemp(join(tmpdir(), "quickfix-store-"));
+	const path = join(folder, "store.db");
+	const { site: _site, ...before } = { ...FIRST_SETTINGS, ...settings, devices: "ship" as const };
+	const device = { id: "device-1", app, name: "Chrome", hash: "hash-1", pairedAt: 1, seenAt: 1 };
+	const filled = defineFacet((host) => {
+		host.serve(OldStore, (_params, self) => {
+			const apps = self.table(AppsV2);
+			const devices = self.table(Devices);
+			return {
+				fill: (_app, ctx) =>
+					self.tx(async (tx) => {
+						tx.put(apps, { app, workspace: "w", owner: "p", settings: before } as never);
+						tx.put(devices, device as never);
+						return null;
+					}, ctx),
+			};
+		});
+	});
+	try {
+		await on(path, filled, async (host) => {
+			await (await host.get(OldStore, {}, context)).fill({ app }, context);
+		});
+		await on(
+			path,
+			defineFacet((host) => serveStore(host)),
+			async (host) => {
+				const store = await host.get(Store, {}, context);
+				const [row] = (await store.apps.one.page({ app }, 1, context)).items;
+				assert.deepEqual(row!.settings, { ...before, site: "" });
+				assert.equal((await store.deviceOf({ hash: "hash-1" }, context))?.name, "Chrome");
 			},
 		);
 	} finally {

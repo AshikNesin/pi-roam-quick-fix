@@ -55,7 +55,21 @@
 	grid-template-columns: minmax(0, 1fr) auto;
 	gap: 8px;
 }
+.link {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+}
+.address {
+	flex: 1;
+	min-width: 0;
+}
 .instructions {
 	width: 100%;
 	min-height: 96px;
+}
+.warning {
+	font-weight: 600;
+	overflow-wrap: anywhere;
 }

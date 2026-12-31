@@ -1,14 +1,17 @@
 // Who may send, and what of it is taken: a token names its device, nothing else lets a request in.
 import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, epochNow } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type EpochMs, epochNow } from "@earendil-works/pi-roam/v1";
+import { hashToken } from "@earendil-works/pi-roam/v1/server";
 import { person } from "@earendil-works/pi-roam/v1/testing";
 import { FIRST_SETTINGS } from "../contract.ts";
 import { Store } from "../store.ts";
-import { FEEDBACK, PAIR, PNG, type World, world } from "./world.ts";
+import { type Answer, CONNECT, FEEDBACK, PNG, type World, world } from "./world.ts";
 
+const SHOP = "https://shop.example.com";
 let w: World;
 let token: string;
 before(async () => {
@@ -20,16 +23,63 @@ after(() => w.close());
 const data = (answer: { body: Record<string, unknown> }) => answer.body.data as Record<string, unknown>;
 const refusedAs = (answer: { body: Record<string, unknown> }) =>
 	(answer.body.error as { code: string } | undefined)?.code;
+const refusal = (answer: Answer) => {
+	const { code, message } = answer.body.error as { code: string; message: string };
+	return `${answer.status} ${code} ${message}`;
+};
+/** A one-time secret whose time is over. */
+const old = (secret: string, challenge: string) =>
+	w.asServer(async (ctx) => {
+		const row = { hash: hashToken(secret), app: w.app, name: "", until: (epochNow() - 1) as EpochMs, site: "" };
+		await (await ctx.get(Store, {})).addLink({ ...row, origin: SHOP, challenge }, ctx);
+	});
 const count = () => w.holding(async (held) => held.captures.value.length);
 
 describe("pairing", () => {
-	it("takes a code once, however it is typed", async () => {
-		const { code } = await w.holding((held, ctx) => held.pair({ name: "Laptop" }, ctx));
-		const first = await w.call("POST", PAIR, { body: { code: code.toLowerCase().replace("-", " ") } });
+	it("trades a link once, as curl sends it", async () => {
+		const { link } = await w.holding((held, ctx) => held.pair({ name: "Laptop", site: SHOP }, ctx));
+		assert.match(link, /^https:\/\/shop\.example\.com\/#quickfix=[\w-]{22}$/);
+		const first = await w.call("POST", CONNECT, { body: { link } });
 		assert.equal(first.status, 201);
 		assert.equal(data(first).device, "Laptop");
-		const again = await w.call("POST", PAIR, { body: { code } });
-		assert.deepEqual([again.status, refusedAs(again)], [403, "FORBIDDEN"]);
+		assert.match(refusal(await w.call("POST", CONNECT, { body: { link } })), /^403 FORBIDDEN .*used already/);
+	});
+
+	it("takes a link only on its own site, and names the browser itself", async () => {
+		const { link } = await w.holding((held, ctx) => held.pair({ name: "", site: "shop.example.com/cart" }, ctx));
+		assert.ok(link.startsWith(`${SHOP}/cart#quickfix=`));
+		const agent = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Version/26.0 Mobile/15E148 Safari/604.1";
+		const open = (origin: string) =>
+			w.call("POST", CONNECT, { body: { link }, headers: { origin, "user-agent": agent } });
+		for (const origin of ["https://evil.example.com", "http://shop.example.com", "null"]) {
+			assert.match(refusal(await open(origin)), /^403 FORBIDDEN .*another site/);
+		}
+		const taken = await open(SHOP);
+		assert.deepEqual([taken.status, data(taken).device], [201, "Safari on iPhone"]);
+	});
+
+	it("ends a link with a newer one and after its time", async () => {
+		const make = () => w.holding((held, ctx) => held.pair({ name: "", site: SHOP }, ctx));
+		const first = await make();
+		const second = await make();
+		assert.match(refusal(await w.call("POST", CONNECT, { body: { link: first.link } })), /^403 .*any more/);
+		assert.ok(second.until - Date.now() <= 10 * 60_000);
+		await old("late", "");
+		assert.match(refusal(await w.call("POST", CONNECT, { body: { link: "late" } })), /^403 .*too old/);
+	});
+
+	it("refuses an address no browser opens as a page", async () => {
+		for (const site of [
+			"javascript:alert(1)",
+			"javascript://shop.example.com/%0aalert(1)",
+			"data:text/html,x",
+			"https://a:b@c.de",
+		]) {
+			await assert.rejects(
+				w.holding((held, ctx) => held.pair({ name: "", site }, ctx)),
+				/address can't be read/,
+			);
+		}
 	});
 
 	it("keeps no token where it can be read", async () => {
@@ -56,13 +106,93 @@ describe("pairing", () => {
 	it("is an owner's alone, like the settings", async () => {
 		const ann = await person(w.t, { name: "Ann", in: [w.project], role: "admin" }, context);
 		await assert.rejects(
-			w.holding((held, ctx) => held.pair({ name: "Ann's" }, ctx), ann),
+			w.holding((held, ctx) => held.pair({ name: "Ann's", site: "" }, ctx), ann),
 			/only an owner/i,
 		);
 		await assert.rejects(
 			w.holding((held, ctx) => held.configure({ ...FIRST_SETTINGS, check: "id" }, ctx), ann),
 			/only an owner/i,
 		);
+	});
+});
+
+describe("an approval", () => {
+	const browser = () => {
+		const verifier = randomBytes(24).toString("hex");
+		return { verifier, challenge: createHash("sha256").update(verifier).digest("hex") };
+	};
+	const trade = (body: object, origin?: string) =>
+		w.call("POST", CONNECT, { body, headers: origin === undefined ? {} : { origin } });
+	const devices = () => w.holding(async (held) => held.devices.value.length);
+
+	it("lets in the browser that asked, on the site it asked from, once", async () => {
+		const { verifier, challenge } = browser();
+		const { grant, back } = await w.approve(SHOP, challenge);
+		assert.equal(new URL(back).origin, SHOP);
+		const made = await trade({ grant, verifier }, SHOP);
+		assert.deepEqual([made.status, data(made).device], [201, "Chrome on Mac"]);
+		assert.equal((await w.send(String(data(made).token), { text: "Hi", intent: "save" })).status, 201);
+		assert.match(refusal(await trade({ grant, verifier }, SHOP)), /^403 .*used already/);
+		await assert.rejects(w.approve(SHOP, challenge), /approved before/i);
+	});
+
+	it("is worth nothing to a stranger who sent the owner their link", async () => {
+		// The stranger asked from the shop's public page. The owner approved, so the grant came to the shop in the owner's
+		// browser: the stranger holds the secret and no grant, the owner's browser the grant and no secret.
+		const stranger = browser();
+		const { grant } = await w.approve(SHOP, stranger.challenge);
+		const before = await devices();
+		for (const body of [
+			{ grant },
+			{ link: `${SHOP}/#quickfix=${grant}` },
+			{ grant, verifier: browser().verifier },
+			{ grant: stranger.challenge, verifier: stranger.verifier },
+			{ grant: stranger.verifier, verifier: stranger.verifier },
+		]) {
+			assert.match(refusal(await trade(body, SHOP)), /^403 /);
+		}
+		assert.equal(await devices(), before);
+	});
+
+	it("is refused on another site, by no browser, and after its time", async () => {
+		const { verifier, challenge } = browser();
+		const { grant } = await w.approve(SHOP, challenge);
+		assert.match(refusal(await trade({ grant, verifier }, "https://evil.example.com")), /^403 .*another site/);
+		assert.match(refusal(await trade({ grant, verifier })), /^403 .*another site/);
+		const late = browser();
+		await old("late grant", late.challenge);
+		assert.match(refusal(await trade({ grant: "late grant", verifier: late.verifier }, SHOP)), /^403 .*too old/);
+	});
+
+	it("takes no address but a web page's origin", async () => {
+		for (const origin of [
+			"javascript:alert(1)",
+			"https://shop.example.com/redirect",
+			"null",
+			"https://a@b.de",
+			"file://",
+		]) {
+			await assert.rejects(w.approve(origin, browser().challenge), /can't be read/);
+		}
+	});
+
+	it("is an owner's alone", async () => {
+		const ben = await person(w.t, { name: "Ben", in: [w.project], role: "admin" }, context);
+		await assert.rejects(w.approve(SHOP, browser().challenge, ben));
+	});
+
+	it("keeps nothing of who asks, and is no reason to end a link", async () => {
+		const { link } = await w.holding((held, ctx) => held.pair({ name: "", site: SHOP }, ctx));
+		const asked = await w.call("GET", CONNECT, { headers: { origin: "https://evil.example.com" } });
+		assert.deepEqual(data(asked), { page: `http://127.0.0.1:${w.t.port}/?modal=io.nesin.quickfix.connect` });
+		await Promise.all(Array.from({ length: 50 }, () => trade({ grant: "x", verifier: "y" }, SHOP)));
+		await w.approve(SHOP, browser().challenge);
+		assert.equal((await trade({ link }, SHOP)).status, 201);
+	});
+
+	it("is at Pi Roam's own address when asked through the tunnel", async () => {
+		const asked = await w.call("GET", CONNECT, { host: "fix.example.com" });
+		assert.match(String(data(asked).page), /^http:\/\/127\.0\.0\.1:\d+\/\?modal=/);
 	});
 });
 
