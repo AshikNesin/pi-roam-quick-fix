@@ -7,7 +7,7 @@ branch that passes your check command, shipped when you say so.
 
 The real sheet and the real Pi Roam pages, on a sample shop with a scripted model; waits are cut, and the diff
 is the commit it shipped. Click it for the sharper
-[video](./docs/demo.mp4).
+[video](./docs/demo.mp4), with music.
 
 Point at what is wrong in your own web app:
 
