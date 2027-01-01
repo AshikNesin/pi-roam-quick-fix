@@ -73,3 +73,60 @@
 	font-weight: 600;
 	overflow-wrap: anywhere;
 }
+.setup {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 16px;
+	border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+	border-radius: 10px;
+}
+.steps {
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+	margin: 6px 0 0;
+	padding: 0;
+	list-style: none;
+	counter-reset: step;
+}
+.step {
+	display: grid;
+	grid-template-columns: 26px minmax(0, 1fr);
+	gap: 12px;
+	counter-increment: step;
+}
+.mark {
+	display: grid;
+	place-items: center;
+	width: 26px;
+	height: 26px;
+	border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+	border-radius: 50%;
+	font-size: 0.8125em;
+	font-weight: 600;
+}
+.step:not([data-done="true"]) .mark::before {
+	content: counter(step);
+}
+.step[data-done="true"] .mark {
+	border-color: transparent;
+	background: color-mix(in srgb, currentColor 16%, transparent);
+}
+.tag {
+	flex: 1;
+	min-width: 0;
+	padding: 8px 10px;
+	border-radius: 6px;
+	background: color-mix(in srgb, currentColor 8%, transparent);
+	overflow-wrap: anywhere;
+	font-size: 0.8125em;
+}
+.hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}

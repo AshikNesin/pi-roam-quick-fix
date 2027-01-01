@@ -10,9 +10,14 @@
 - With `data-app`, the approval in Pi Roam shows that app and offers no other.
 - `app` as a field for `curl` and shortcuts: the app a capture is for.
 
+- A new app's page shows four steps, and marks each as you go: say where the code is, paste one line into your website,
+  connect your browser, report your first bug. The code folder is typed right there.
+
 ### Changed
 
-- A device reads back only the captures of the app it asks for.
+- Plainer words everywhere: "website" for "web app", "report" for "capture", "connect" for "pair", "code folder" for
+  "repository folder". **Pair a device** is **Connect a phone or another browser**, and is folded away until you want it.
+- A device reads back only the reports of the app it asks for.
 
 A tag without `data-app` sends to the app the browser was connected on. Devices paired before are good for every app
 now. Both the plugin and `quickfix.js` have to be 0.5.0.

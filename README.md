@@ -9,17 +9,17 @@ The real sheet and the real Pi Roam pages, on a sample shop with a scripted mode
 is the commit it shipped. Click it for the sharper
 [video](./docs/demo.mp4), with music.
 
-Point at what is wrong in your own web app:
+Point at what is wrong on your own website:
 
 ![A web shop with the Quick fix sheet open: the picked total and what is wrong with it](./quickfix/images/sheet.png)
 
 Then follow, answer and ship it there or in Pi Roam:
 
-![The captures of an app: a plan to approve, a bug whose agent asks a question, and a bug fixed on a branch](./quickfix/images/captures.png)
+![The reports of an app: a plan to approve, a bug whose agent asks a question, and a bug fixed on a branch](./quickfix/images/captures.png)
 
 The same list on a phone:
 
-<img src="./quickfix/images/phone.png" width="300" alt="The captures on a phone">
+<img src="./quickfix/images/phone.png" width="300" alt="The reports on a phone">
 
 ## Install
 
@@ -38,34 +38,40 @@ pi-roam plugin install git:github.com/AshikNesin/pi-roam-quick-fix
 Or without a terminal, such as with the macOS app: search for **Plugins** in Pi Roam, press **Add plugin** and paste
 `git:github.com/AshikNesin/pi-roam-quick-fix`.
 
-Point your web app at it with one line, on every page:
+## Set up
+
+1. In Pi Roam, open **Coding**, the **…** menu of your project, **New…**, then **App**.
+2. Follow the four steps on its page: say where the code is, paste one line into your website, connect your browser,
+   report your first bug.
+
+![A new app's page: four numbered steps](./quickfix/images/setup.png)
+
+The line looks like this, with your Pi's address and the app filled in:
 
 ```html
 <script src="http://127.0.0.1:8799/x/io.nesin.quickfix/quickfix.js" data-app="…" async></script>
 ```
 
-That is your Pi on this computer; copy the tag from the app's page in Pi Roam, which fills in your own address and
-`data-app`, the app it is for. With [several apps](./quickfix/README.md#several-apps) on one Pi, each has its own tag,
-and a browser you connected once works for all of them. Visitors see nothing: only a
-browser you connected does. For an app that is online, set up a
+Your visitors see nothing: only a browser you connected does. For a website that is online, set up a
 [tunnel](./quickfix/README.md#reach-it-from-outside) first, or Chrome asks every visitor for access to their device.
 
 ## Connect your browser
 
-1. Open your app with `#quickfix` at the end of its address and press **Connect**.
-2. Pi Roam opens and shows which site and browser ask. Press **Approve**.
+1. Open your website with `#quickfix` at the end of its address and press **Connect**.
+2. Pi Roam opens and shows which website and browser ask. Press **Approve**.
 
-There is no code to type, and that browser stays connected.
+There is nothing to type, that browser stays connected, and it works for
+[every app on your Pi](./quickfix/README.md#several-apps).
 
-![The approval in Pi Roam: the app, the site, the browser and the device's name](./quickfix/images/pairing.png)
+![The approval in Pi Roam: the app, the website, the browser and its name](./quickfix/images/pairing.png)
 
-For a phone, press **Pair a device** on the app's page in Pi Roam and scan the QR code. The link works once, within 10
-minutes, and the phone has to reach your Pi, such as through the tunnel.
+For a phone, press **Connect a phone or another browser** on the app's page in Pi Roam and scan the QR code. The link
+works once, within 10 minutes, and the phone has to reach your Pi, such as through the tunnel.
 [More on connecting](./quickfix/README.md#connect-a-browser).
 
 ## More
 
-Setting up an app, the sheet for web apps, sending with `curl` or an iPhone Shortcut, shipping, the tunnel and the
+Setting up an app, the tag for your website, sending with `curl` or an iPhone Shortcut, shipping, the tunnel and the
 limits:
 [quickfix/README.md](./quickfix/README.md).
 

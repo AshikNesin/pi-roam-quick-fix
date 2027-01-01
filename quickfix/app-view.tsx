@@ -1,4 +1,5 @@
-// An app's captures, newest first, each with what it needs from you, and the devices that may send.
+// An app's page. A new app shows how to set it up, step by step, until its first report arrives; from then on its
+// reports, newest first, each with what it needs from you. Below: what is connected, and the line for the website.
 import { Button, ButtonLink, Chip, CopyButton, Input, Stack, Strong, Text } from "@earendil-works/elanor-react";
 import { type EpochMs, isLoopback } from "@earendil-works/pi-roam/v1";
 import {
@@ -11,7 +12,7 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { QrCode } from "@earendil-works/pi-roam/v1/web/things";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { AppKind, Capture, CaptureState, Device } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { quickfixPlugin } from "./plugin.ts";
@@ -46,10 +47,14 @@ export function AppScreen({ held, thing }: Props) {
 	const open = captures.filter(({ state }) => state !== "dismissed" && state !== "confirmed");
 	const done = captures.length - open.length;
 	const rows = all ? captures : open;
+	// Until something was reported, the page is the way there.
+	const fresh = captures.length === 0;
+	const tag = `<script src="${originOf(settings.host)}${quickfixPlugin.route("quickfix.js")}" data-app="${thing}" async></script>`;
 	return (
 		<div className={styles.page}>
-			{settings.folder === "" && <Text className={styles.muted}>{t("noFolder")}</Text>}
-			{rows.length === 0 && <Text className={styles.muted}>{t("empty")}</Text>}
+			{fresh && edit !== undefined && <Setup held={held} tag={tag} />}
+			{fresh && edit === undefined && <Text className={styles.muted}>{t("empty")}</Text>}
+			{!fresh && settings.folder === "" && <Text className={styles.warning}>{t("noFolder")}</Text>}
 			<ul className={styles.list}>
 				{rows.map((capture) => (
 					<CaptureRow capture={capture} held={held} key={capture.id} />
@@ -61,8 +66,101 @@ export function AppScreen({ held, thing }: Props) {
 				</Button>
 			)}
 			<Devices devices={devices} held={held} host={settings.host} site={settings.site} />
-			{edit !== undefined && <Sheet app={thing} host={settings.host} />}
+			{!fresh && edit !== undefined && <Sheet tag={tag} />}
 		</div>
+	);
+}
+
+/** The line that puts Quick fix in a website, to copy. */
+function TagLine({ tag }: { tag: string }) {
+	return (
+		<Stack align="center" direction="row" gap="xSmall">
+			<code className={styles.tag}>{tag}</code>
+			<CopyButton density="compact" value={tag} />
+		</Stack>
+	);
+}
+
+/** One step of the setup: its number, or a mark once it is done. */
+function Step({ done, title, children }: { done: boolean; title: string; children: ReactNode }) {
+	const { t } = useMessages(messages);
+	return (
+		<li className={styles.step} data-done={done}>
+			<span aria-hidden="true" className={styles.mark}>
+				{done ? "✓" : ""}
+			</span>
+			<div className={styles.link}>
+				<Strong>
+					{title}
+					{done && <span className={styles.hidden}> ({t("stepDone")})</span>}
+				</Strong>
+				{children}
+			</div>
+		</li>
+	);
+}
+
+/** A new app's page: what to do, in order, with what is done marked. Only what the Pi knows is marked. */
+function Setup({ held, tag }: { held: Held; tag: string }) {
+	const { t } = useMessages(messages);
+	const { settings, devices } = held.data;
+	const edit = held.can.edit;
+	const action = useAction(held);
+	const [folder, setFolder] = useState("");
+	const save = async () => {
+		if (edit === undefined || folder.trim() === "") return;
+		await action.run((ctx) => edit.configure({ ...settings, folder: folder.trim() }, ctx));
+	};
+	const note = (text: string) => <Text className={styles.muted}>{text}</Text>;
+	const connected = devices.length > 0;
+	return (
+		<section aria-label={t("setupTitle")} className={styles.setup}>
+			<Strong>{t("setupTitle")}</Strong>
+			{note(t("setupIntro"))}
+			<ol className={styles.steps}>
+				<Step done={settings.folder !== ""} title={t("stepFolder")}>
+					{settings.folder !== "" ? (
+						<>
+							<code className={styles.tag}>{settings.folder}</code>
+							{note(t("stepFolderDone"))}
+						</>
+					) : (
+						<>
+							{note(t("stepFolderNote"))}
+							<form
+								className={styles.pair}
+								onSubmit={(event) => {
+									event.preventDefault();
+									void save();
+								}}
+							>
+								<Input
+									aria-label={t("folder")}
+									onChange={(event) => setFolder(event.currentTarget.value)}
+									placeholder="~/code/shop"
+									value={folder}
+								/>
+								<Button disabled={folder.trim() === ""} pending={action.pending} type="submit">
+									{t("save")}
+								</Button>
+							</form>
+							<ErrorLine text={action.error} />
+						</>
+					)}
+				</Step>
+				{/* A browser connected from this website: its address is kept from then on. */}
+				<Step done={settings.site !== ""} title={t("stepTag")}>
+					{note(t("stepTagNote"))}
+					<TagLine tag={tag} />
+				</Step>
+				<Step done={connected} title={t("stepConnect")}>
+					{note(connected ? t("stepConnected", devices.map(({ name }) => name).join(", ")) : t("stepConnectNote"))}
+				</Step>
+				<Step done={false} title={t("stepReport")}>
+					{note(t("stepReportNote"))}
+				</Step>
+			</ol>
+		</section>
 	);
 }
 
@@ -194,27 +292,24 @@ function CaptureRow({ capture, held }: { capture: Capture; held: Held }) {
 
 const originOf = (host: string) => (host === "" ? window.location.origin : `https://${host}`);
 
-/** The tag that puts the sheet in a web app. */
-function Sheet({ app, host }: { app: string; host: string }) {
+/** The line for the website, once the app is set up: to add it to another page, or to serve the file oneself. */
+function Sheet({ tag }: { tag: string }) {
 	const { t } = useMessages(messages);
-	const tag = `<script src="${originOf(host)}${quickfixPlugin.route("quickfix.js")}" data-app="${app}" async></script>`;
 	return (
 		<section className={styles.devices}>
 			<Strong>{t("sheet")}</Strong>
 			<Text className={styles.muted}>{t("sheetNote")}</Text>
-			<Stack direction="row">
+			<TagLine tag={tag} />
+			<Stack align="center" direction="row" gap="small">
 				<ButtonLink
 					density="compact"
 					download="quickfix.js"
-					hierarchy="secondary"
+					hierarchy="tertiary"
 					href={quickfixPlugin.route("quickfix.js")}
 				>
 					{t("sheetFile")}
 				</ButtonLink>
-			</Stack>
-			<Stack align="center" direction="row" gap="xSmall">
-				<code className={styles.branch}>{tag}</code>
-				<CopyButton density="compact" value={tag} />
+				<Text className={styles.muted}>{t("sheetFileNote")}</Text>
 			</Stack>
 		</section>
 	);
@@ -238,6 +333,8 @@ function Devices({
 	const [typed, setTyped] = useState<string>();
 	const address = typed ?? site;
 	const [made, setMade] = useState<{ link: string; until: EpochMs; known: readonly string[] }>();
+	/** The form for another device is out of the way until somebody wants it. */
+	const [adding, setAdding] = useState(false);
 	const pair = async () => {
 		if (edit === undefined) return;
 		const result = await action.run((ctx) => edit.pair({ name: name.trim(), site: address.trim() }, ctx));
@@ -245,6 +342,7 @@ function Devices({
 		setMade({ ...result.value, known: devices.map((device) => device.id) });
 		setName("");
 		setTyped(undefined);
+		setAdding(false);
 	};
 	return (
 		<section className={styles.devices}>
@@ -266,7 +364,14 @@ function Devices({
 					)}
 				</Stack>
 			))}
-			{edit !== undefined && (
+			{edit !== undefined && !adding && (
+				<Stack direction="row">
+					<Button density="compact" hierarchy="secondary" onClick={() => setAdding(true)}>
+						{t("pairOpen")}
+					</Button>
+				</Stack>
+			)}
+			{edit !== undefined && adding && (
 				<form
 					className={styles.link}
 					onSubmit={(event) => {
@@ -280,7 +385,7 @@ function Devices({
 							label={t("site")}
 							onChange={setTyped}
 							onSubmit={() => void pair()}
-							placeholder="https://shop.example.com"
+							placeholder="https://yoursite.com"
 							value={address}
 						/>
 						<InputRow

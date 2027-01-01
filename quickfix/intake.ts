@@ -245,7 +245,7 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 		const deviceOf = async (request: HttpRequest, ctx: Ctx): Promise<DeviceRow> => {
 			const token = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
 			const device = token === undefined ? null : await store.deviceOf({ hash: hashToken(token) }, ctx);
-			if (device === null) throw new Refusal(401, "UNAUTHORIZED", "This device isn't paired.");
+			if (device === null) throw new Refusal(401, "UNAUTHORIZED", "This device isn't connected.");
 			return device;
 		};
 
@@ -368,7 +368,7 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 		const status = async (request: HttpRequest, ctx: Ctx): Promise<HttpResponse> => {
 			const device = await deviceOf(request, ctx);
 			const row = await store.capture({ id: request.params.id ?? "" }, ctx);
-			if (row === null || row.deviceId !== device.id) throw new Refusal(404, "NOT_FOUND", "No such capture.");
+			if (row === null || row.deviceId !== device.id) throw new Refusal(404, "NOT_FOUND", "No such report.");
 			return answer(200, said(row, (await appRow(row.app, ctx)).settings));
 		};
 
@@ -401,7 +401,7 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 			limited(device.id, SENDS_A_MINUTE);
 			const body = (await request.json(32_768)) as { do?: unknown; text?: unknown } | null;
 			const row = await store.capture({ id: request.params.id ?? "" }, ctx);
-			if (row === null || row.deviceId !== device.id) throw new Refusal(404, "NOT_FOUND", "No such capture.");
+			if (row === null || row.deviceId !== device.id) throw new Refusal(404, "NOT_FOUND", "No such report.");
 			// What a device may do is said by the app the capture is in.
 			const { settings } = await appRow(row.app, ctx);
 			const text = typeof body?.text === "string" ? body.text.trim() : "";
@@ -422,7 +422,7 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 				confirm: () => confirmed(row),
 			}[what]();
 			if (set === undefined || !(await store.move({ id: row.id, run: row.run, state: row.state, set }, ctx))) {
-				throw new Refusal(409, "CONFLICT", "The capture has moved on.");
+				throw new Refusal(409, "CONFLICT", "The report has moved on.");
 			}
 			return answer(200, said({ ...row, ...set } as CaptureRow, settings));
 		};

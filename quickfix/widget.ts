@@ -215,7 +215,7 @@ function sheet(): void {
 		if (error instanceof Refused && error.status === 401) {
 			keep("");
 			if (view !== "closed") connecting();
-			problem = "This browser isn't paired any more.";
+			problem = "This browser isn't connected any more.";
 		}
 	}
 
@@ -765,7 +765,7 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 			),
 			away &&
 				quiet(
-					`The approval opens at ${new URL(approval).origin}, which only the computer your Pi runs on can reach. On another device, open a link from Pair a device in Pi Roam instead.`,
+					`The approval opens at ${new URL(approval).origin}, which only the computer your Pi runs on can reach. On another device, open a one-time link from the app's page in Pi Roam instead.`,
 				),
 			blocked !== "" &&
 				h("p", {}, h("a", { href: blocked, target: "_blank", rel: "opener" }, "Open the approval in Pi Roam")),
@@ -1032,7 +1032,7 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 				"div",
 				{ className: "row" },
 				button("Report something", () => go("pick"), true),
-				button("Unpair", () => {
+				button("Disconnect", () => {
 					keep("");
 					recent = undefined;
 					go("closed");

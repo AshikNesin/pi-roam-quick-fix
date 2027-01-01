@@ -111,9 +111,9 @@ describe("connecting a browser", () => {
 		const approval = await ask(app);
 		await approval.getByText("Shop web").waitFor();
 		await approval.getByText(new URL(url).origin, { exact: true }).waitFor();
-		assert.equal(await approval.getByRole("textbox", { name: "Device name" }).inputValue(), `Chrome on ${SYSTEM}`);
+		assert.equal(await approval.getByRole("textbox", { name: "Name" }).inputValue(), `Chrome on ${SYSTEM}`);
 		await approval.reload();
-		await approval.getByRole("textbox", { name: "Device name" }).fill("Desk");
+		await approval.getByRole("textbox", { name: "Name" }).fill("Desk");
 		assert.deepEqual(await devices(), []);
 		const closed = approval.waitForEvent("close");
 		await approval.getByRole("button", { name: "Approve" }).click();
@@ -208,8 +208,9 @@ describe("connecting a browser", () => {
 		const context = await fresh();
 		const pages = await signIn(context);
 		await pages.goto(`${pi}/at/w/${w.project}/t/${w.app}`);
-		await pages.getByRole("textbox", { name: "Web app address" }).fill(url);
-		await pages.getByRole("button", { name: "Pair a device" }).click();
+		await pages.getByRole("button", { name: "Connect a phone or another browser" }).click();
+		await pages.getByRole("textbox", { name: "Website address" }).fill(url);
+		await pages.getByRole("button", { name: "Make a one-time link" }).click();
 		const link = await pages.getByRole("textbox", { name: "One-time link" }).inputValue();
 		assert.ok(link.startsWith(`${url.split("?")[0]}#quickfix=`));
 		const phone = await (await fresh()).newPage();
@@ -231,8 +232,9 @@ it("shows a QR code only where another device reaches the Pi", async () => {
 	const pages = await signIn(context);
 	const make = async () => {
 		await pages.goto(`${pi}/at/w/${w.project}/t/${w.app}`);
-		await pages.getByRole("textbox", { name: "Web app address" }).fill("https://shop.example.com");
-		await pages.getByRole("button", { name: "Pair a device" }).click();
+		await pages.getByRole("button", { name: "Connect a phone or another browser" }).click();
+		await pages.getByRole("textbox", { name: "Website address" }).fill("https://shop.example.com");
+		await pages.getByRole("button", { name: "Make a one-time link" }).click();
 		await pages.getByRole("textbox", { name: "One-time link" }).waitFor();
 	};
 	const code = pages.getByRole("img", { name: "The link as a QR code" });
