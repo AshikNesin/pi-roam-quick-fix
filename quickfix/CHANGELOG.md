@@ -2,8 +2,9 @@
 
 ### Added
 
-- A new app's page shows four steps, and marks each as you go: say where the code is, add the tag to your web app,
-  connect your browser, send your first bug. The repository folder is typed right there.
+- A new app's page shows four steps, and marks the first three as you do them: say where the code is, add the tag to
+  your web app, connect your browser, send your first bug. The repository folder is typed right there. With your first
+  capture, the captures take the steps' place.
 
 ### Changed
 
