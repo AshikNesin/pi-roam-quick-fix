@@ -110,8 +110,9 @@ export default defineFacet((host) => {
 						if (row === undefined) throw invalid("args", "quickfix: this app is gone");
 						return row.settings;
 					}),
+				// Every app's: a device is connected to the Pi.
 				devices: () =>
-					self.derive([self.liveQuery(store.devices.ofApp, { app }, { first: 200 })], ([{ rows }]) =>
+					self.derive([self.liveQuery(store.devices.all, {}, { first: 200 })], ([{ rows }]) =>
 						rows.map(({ id, name, pairedAt, seenAt }) => ({ id, name, pairedAt, seenAt })),
 					),
 				captures: () =>
@@ -136,7 +137,7 @@ export default defineFacet((host) => {
 				},
 				unpair: async ({ device }, ctx) => {
 					await ownerOf(caller, ctx);
-					return store.removeDevice({ app, device }, ctx);
+					return store.removeDevice({ device }, ctx);
 				},
 				fix: async ({ capture }, ctx) => {
 					await ownerOf(caller, ctx);

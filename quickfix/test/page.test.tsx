@@ -10,6 +10,8 @@ it("pairs a device and shows what it sends", async () => {
 	const page = await componentPage({ as: "owner" });
 	page.show(await addApp(page.team, page.person), AppView);
 	await page.user.type(await page.screen.findByRole("textbox", { name: "Web app address" }), "shop.example.com");
+	// The tag names this app.
+	assert.match(page.screen.getByText(/^<script /).textContent!, / data-app="[\w-]{36}" async><\/script>$/);
 	await page.user.type(page.screen.getByRole("textbox", { name: "Device name" }), "Phone");
 	await page.user.click(page.screen.getByRole("button", { name: "Pair a device" }));
 	const { value: link } = await page.screen.findByRole<HTMLInputElement>("textbox", { name: "One-time link" });

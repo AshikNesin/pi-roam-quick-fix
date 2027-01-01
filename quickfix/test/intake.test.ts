@@ -7,7 +7,7 @@ import { after, before, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type EpochMs, epochNow } from "@earendil-works/pi-roam/v1";
 import { hashToken } from "@earendil-works/pi-roam/v1/server";
 import { person } from "@earendil-works/pi-roam/v1/testing";
-import { FIRST_SETTINGS } from "../contract.ts";
+import { FIRST_SETTINGS, type Settings } from "../contract.ts";
 import { Store } from "../store.ts";
 import { type Answer, CONNECT, FEEDBACK, PNG, type World, world } from "./world.ts";
 
@@ -193,6 +193,64 @@ describe("an approval", () => {
 	it("is at Pi Roam's own address when asked through the tunnel", async () => {
 		const asked = await w.call("GET", CONNECT, { host: "fix.example.com" });
 		assert.match(String(data(asked).page), /^http:\/\/127\.0\.0\.1:\d+\/\?modal=/);
+	});
+});
+
+describe("several apps", () => {
+	let admin: World["app"];
+	before(async () => {
+		admin = await w.another("Shop admin");
+	});
+	const trade = (body: object) => w.call("POST", CONNECT, { body, headers: { origin: SHOP } });
+	const sent = async () => [await count(), (await w.captures(admin)).items.length];
+	const reads = (which: string, by = token) =>
+		w.call("GET", `${FEEDBACK}${which}`, { headers: { authorization: `Bearer ${by}` } });
+	const texts = (answer: Answer) => (data(answer).captures as { text: string }[]).map(({ text }) => text);
+
+	it("sends with one connection to the app each request names", async () => {
+		const before = await sent();
+		const other = await w.send(token, { text: "The users table is empty", intent: "save", app: admin });
+		assert.equal(other.status, 201);
+		assert.equal((await w.send(token, { text: "The total is off", intent: "save", app: w.app })).status, 201);
+		// What names no app goes to the one the device was connected on.
+		assert.equal((await w.send(token, { text: "Still off", intent: "save" })).status, 201);
+		assert.deepEqual(await sent(), [before[0]! + 2, before[1]! + 1]);
+		// Each app's page reads its own.
+		assert.deepEqual(texts(await reads(`?app=${admin}`)), ["The users table is empty"]);
+		assert.ok(!texts(await reads(`?app=${w.app}`)).includes("The users table is empty"));
+		assert.equal((await reads(`/${String(data(other).id)}`)).status, 200);
+	});
+
+	it("lets a device do in each app what that app's settings say", async () => {
+		const talk = (held: { settings: { value: Settings } }) => ({ ...held.settings.value, devices: "talk" as const });
+		await w.holding((held, ctx) => held.configure(talk(held), ctx), w.owner, w.project, admin);
+		assert.equal(data(await reads(`?app=${admin}`)).devices, "talk");
+		assert.equal(data(await reads(`?app=${w.app}`)).devices, "send");
+	});
+
+	it("refuses an app this Pi doesn't have, and what is no id", async () => {
+		const gone = "01a2d1f1-e84a-7006-ba82-b8b860fb4039";
+		assert.match(refusal(await w.send(token, { text: "Hi", app: gone })), /^404 NOT_FOUND /);
+		assert.match(refusal(await reads("?app=not%20an%20id")), /^400 VALIDATION_ERROR /);
+	});
+
+	it("shows a connected device on every app, and unpairs it from any", async () => {
+		const names = (of: World["app"]) =>
+			w.holding(async (held) => held.devices.value.map(({ name }) => name), w.owner, w.project, of);
+		// Made on the admin's page, and opened wherever.
+		const { link } = await w.holding(
+			(held, ctx) => held.pair({ name: "Tablet", site: SHOP }, ctx),
+			w.owner,
+			w.project,
+			admin,
+		);
+		const theirs = String(data(await trade({ link })).token);
+		assert.equal((await w.send(theirs, { text: "From the shop", intent: "save", app: w.app })).status, 201);
+		assert.ok((await names(w.app)).includes("Tablet") && (await names(admin)).includes("Tablet"));
+		const { id } = (await w.holding(async (held) => held.devices.value)).find(({ name }) => name === "Tablet")!;
+		await w.holding((held, ctx) => held.unpair({ device: id }, ctx));
+		assert.ok(!(await names(admin)).includes("Tablet"));
+		assert.equal(refusedAs(await w.send(theirs, { text: "Again", app: admin })), "UNAUTHORIZED");
 	});
 });
 

@@ -31,6 +31,8 @@ const serve: RequestListener = (request, response) => {
 		return void response.end(WIDGET);
 	}
 	const own = request.url!.startsWith("/own");
+	// The app its tag names, for the pages that name one.
+	const named = new URL(request.url!, "http://shop").searchParams.get("app");
 	if (request.url!.startsWith("/broken")) return void response.writeHead(500).end();
 	response.setHeader("content-type", "text/html");
 	response.setHeader(
@@ -40,7 +42,7 @@ const serve: RequestListener = (request, response) => {
 	response.end(`<!doctype html><title>Shop</title><h1>Your cart</h1><p data-testid="total">$1242</p>
 <input aria-label="Card number" value="4111 1111"><button>Pay</button>
 <script nonce="a">setTimeout(() => { throw new Error("rate is undefined") }, 50); fetch("/broken?secret=1")</script>
-<script src="${own ? "/quickfix.js" : pi + quickfixPlugin.route("quickfix.js")}" ${own ? `data-pi="${pi}"` : ""} data-release="${release}" async></script>`);
+<script src="${own ? "/quickfix.js" : pi + quickfixPlugin.route("quickfix.js")}" ${own ? `data-pi="${pi}"` : ""} data-release="${release}" ${named === null ? "" : `data-app="${named}"`} async></script>`);
 };
 const shop = createServer(serve);
 
@@ -367,4 +369,62 @@ it("goes from a picked element to a shipped change the app runs", async () => {
 	await button("Is it fixed?").click();
 	await button("It works").click();
 	await w.reaches("confirmed");
+});
+
+describe("two apps at one address", () => {
+	let admin: World["app"];
+	/** The shop's page as the one whose tag names `app`. */
+	const tagged = (app: string) => `${url.split("?")[0]}?app=${app}`;
+	const button = (tab: Page, name: string) => tab.getByRole("button", { name, exact: true });
+	before(async () => {
+		admin = await w.another("Shop admin");
+		await w.holding(
+			(held, ctx) => held.configure({ ...held.settings.value, onIssue: "save" }, ctx),
+			w.owner,
+			w.project,
+			admin,
+		);
+	});
+
+	it("connects once for both, and sends to the one each tag names", async () => {
+		const context = await fresh();
+		await (await signIn(context)).close();
+		const tab = await context.newPage();
+		const before = (await w.captures()).items.length;
+		// The tag names the app: there is nothing to choose, with two on the Pi.
+		const approval = await ask(tab, tagged(w.app));
+		await approval.getByText("Shop web", { exact: true }).waitFor();
+		assert.equal(await approval.getByText("Choose").count(), 0);
+		await approval.getByText("for every app on this Pi").waitFor();
+		await approval.getByRole("button", { name: "Approve" }).click();
+		await connected(tab);
+		// The other app at this address asks for nothing more.
+		await tab.goto(tagged(admin));
+		await button(tab, "Quick fix").click();
+		await button(tab, "Skip").click();
+		await tab.getByLabel("What is wrong?").fill("The users table is empty");
+		await button(tab, "Send").click();
+		await tab.getByText("Saved").first().waitFor();
+		assert.deepEqual(
+			(await w.captures(admin)).items.map(({ text }) => text),
+			["The users table is empty"],
+		);
+		assert.equal((await w.captures()).items.length, before);
+		assert.equal((await stored(tab)).length, 1);
+		// The first app's page shows nothing of it.
+		await tab.goto(`${tagged(w.app)}#quickfix`);
+		await tab.getByRole("dialog").waitFor();
+		await tab.waitForLoadState("networkidle");
+		assert.equal(await tab.getByText("The users table is empty").count(), 0);
+		await context.close();
+	});
+
+	it("approves nothing for an app this Pi doesn't have", async () => {
+		const context = await fresh();
+		await (await signIn(context)).close();
+		const approval = await ask(await context.newPage(), tagged("01a2d1f1-e84a-7006-ba82-b8b860fb4039"));
+		await approval.getByText("names an app that isn't on this Pi").waitFor();
+		assert.equal(await approval.getByRole("button", { name: "Approve" }).count(), 0);
+		await context.close();
+	});
 });

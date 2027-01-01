@@ -9,14 +9,22 @@ export const LINK_MS = 10 * 60_000;
 /** What stands before a one-time link's secret. */
 export const LINK_HASH = "#quickfix=";
 
-/** The approval, over Pi Roam's start page: `/?modal=<this>/<challenge>/<when it was asked>/<the site's origin>`. */
+/**
+ * The approval, over Pi Roam's start page: `/?modal=<this>/<challenge>/<when it was asked>/<the site's origin>`, then
+ * `/<app>` when the web app's tag names its app.
+ */
 export const ConnectRoute = quickfixPlugin.modalRoute("connect");
 
 /** The hash of the secret the asking browser keeps. */
 export const CHALLENGE = /^[0-9a-f]{64}$/;
 
-/** What a web app asks an owner; `undefined`: its address can't be read. */
-export type Asked = { readonly challenge: string; readonly at: number; readonly origin: string } | undefined;
+/** An app's id as a tag's `data-app` names it. */
+export const APP = /^[\w-]{1,64}$/;
+
+/** What a web app asks an owner, `app` being the one its tag names (`""`: none); `undefined`: its address can't be read. */
+export type Asked =
+	| { readonly challenge: string; readonly at: number; readonly origin: string; readonly app: string }
+	| undefined;
 
 /** `text` as the origin of a web page, only when it is written as one: no path, no other scheme. */
 export function siteOrigin(text: string): string | undefined {
@@ -39,13 +47,21 @@ export function siteAddress(text: string): string | undefined {
 
 export const askedRoute = {
 	parse: (segments: readonly string[]) => {
-		const [challenge = "", at = "", site = "", ...rest] = segments;
+		const [challenge = "", at = "", site = "", app = "", ...rest] = segments;
 		const origin = siteOrigin(site);
 		// Whatever somebody put into a link: nothing of it is used unless all of it reads.
-		const good = CHALLENGE.test(challenge) && /^\d{1,15}$/.test(at) && origin !== undefined && rest.length === 0;
-		return { value: (good ? { challenge, at: Number(at), origin } : undefined) as Asked, inner: [] };
+		const good =
+			CHALLENGE.test(challenge) &&
+			/^\d{1,15}$/.test(at) &&
+			origin !== undefined &&
+			(app === "" || APP.test(app)) &&
+			rest.length === 0;
+		return { value: (good ? { challenge, at: Number(at), origin, app } : undefined) as Asked, inner: [] };
 	},
-	format: (asked: Asked) => (asked === undefined ? [] : [asked.challenge, String(asked.at), asked.origin]),
+	format: (asked: Asked) =>
+		asked === undefined
+			? []
+			: [asked.challenge, String(asked.at), asked.origin, ...(asked.app === "" ? [] : [asked.app])],
 };
 
 const BROWSERS: readonly (readonly [RegExp, string])[] = [

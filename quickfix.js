@@ -1,4 +1,4 @@
-/*! Quick fix 0.4.0 | MIT | github.com/AshikNesin/pi-roam-quick-fix | written by `npm run sheet` */
+/*! Quick fix 0.5.0 | MIT | github.com/AshikNesin/pi-roam-quick-fix | written by `npm run sheet` */
 (function sheet()       {
 	/** A capture as the Pi answers it, or one that waits here. */
 	/** A request to be connected: `verifier` never leaves this browser but to the Pi, and only its hash is in the link. */
@@ -14,6 +14,10 @@
 	const api = new URL("/x/io.nesin.quickfix/api/v1/", pi).href;
 	const release = script.dataset.release ?? "";
 	const pill = script.dataset.button !== "off";
+	/** The app this tag is for, by its id on the Pi; `""`: it names none, and the Pi takes the one this browser was connected on. */
+	const app = /^[\w-]{1,64}$/.test(script.dataset.app ?? "") ? script.dataset.app  : "";
+	if (app === "" && script.dataset.app) console.warn("Quick fix: data-app isn't an app's id, and is left out.");
+	/** One token for the site: it is good for every app of the Pi. */
 	const TOKEN = `quickfix ${api}`;
 	const HASH = "#quickfix";
 	/** This browser's request, also for the tab an approval comes back in. */
@@ -125,9 +129,11 @@
 		await store("readwrite", (rows) => rows.delete(id)).catch(() => {});
 		await look();
 	}
+	/** Whether `row` waits for this tag's app: the site's other apps keep theirs in the same place. */
+	const mine = (row         ) => (row.fields.app ?? app) === app;
 	async function look()                {
 		const rows = await store("readonly", (all) => all.getAll()                         ).catch(() => []);
-		waiting = [...rows, ...memory.values()].sort((a, b) => b.at - a.at);
+		waiting = [...rows, ...memory.values()].filter(mine).sort((a, b) => b.at - a.at);
 	}
 	// ---- The Pi.
 	class Refused extends Error {
@@ -202,7 +208,8 @@
 	async function refresh()                {
 		if (token === "") return draw();
 		try {
-			recent = await ask        (`feedback?release=${encodeURIComponent(release)}`);
+			const which = app === "" ? "" : `&app=${encodeURIComponent(app)}`;
+			recent = await ask        (`feedback?release=${encodeURIComponent(release)}${which}`);
 			reachable = true;
 		} catch (error) {
 			unpaired(error);
@@ -573,7 +580,8 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 		} catch {
 			// The approval then has to reach this very page.
 		}
-		const address = `${approval}/${asked.challenge}/${asked.at}/${encodeURIComponent(location.origin)}`;
+		const which = app === "" ? "" : `/${app}`;
+		const address = `${approval}/${asked.challenge}/${asked.at}/${encodeURIComponent(location.origin)}${which}`;
 		// With its opener: the approval answers this page, then closes its tab.
 		blocked = window.open(address, "_blank") === null ? address : "";
 		problem = "";
@@ -895,6 +903,7 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 		const found = draft.errors ? [...errors, ...failed.map((text) => ({ level: "request", text }))] : [];
 		const fields                         = {
 			capture_id: id,
+			...(app === "" ? {} : { app }),
 			text: draft.text.trim(),
 			kind: draft.kind,
 			os_name: navigator.userAgent.slice(0, 70),

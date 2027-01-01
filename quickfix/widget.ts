@@ -1,7 +1,8 @@
 // The sheet for web apps: a tag loads `quickfix.js` from the Pi, or the same file from the repository's root through a CDN
 // (`npm run sheet` writes it) or from the app itself, which are there while the Pi is not. Point at what is wrong, say it, follow what the agent makes of it.
 // It does nothing for a visitor: only a browser paired with this app (`#quickfix` in the address offers to connect it)
-// draws or records anything. `sheet` is sent as its own source, so it uses nothing from outside itself.
+// draws or records anything. A browser is connected once, for every app of the Pi; `data-app` names the one this tag is
+// for, so two apps at one address (two projects on `localhost:3000`, two paths of one site) each send to their own code. `sheet` is sent as its own source, so it uses nothing from outside itself.
 import type { Action, CaptureKind, CaptureState, Devices } from "./contract.ts";
 
 function sheet(): void {
@@ -38,6 +39,10 @@ function sheet(): void {
 	const api = new URL("/x/io.nesin.quickfix/api/v1/", pi).href;
 	const release = script.dataset.release ?? "";
 	const pill = script.dataset.button !== "off";
+	/** The app this tag is for, by its id on the Pi; `""`: it names none, and the Pi takes the one this browser was connected on. */
+	const app = /^[\w-]{1,64}$/.test(script.dataset.app ?? "") ? script.dataset.app! : "";
+	if (app === "" && script.dataset.app) console.warn("Quick fix: data-app isn't an app's id, and is left out.");
+	/** One token for the site: it is good for every app of the Pi. */
 	const TOKEN = `quickfix ${api}`;
 	const HASH = "#quickfix";
 	/** This browser's request, also for the tab an approval comes back in. */
@@ -159,9 +164,12 @@ function sheet(): void {
 		await look();
 	}
 
+	/** Whether `row` waits for this tag's app: the site's other apps keep theirs in the same place. */
+	const mine = (row: Waiting) => (row.fields.app ?? app) === app;
+
 	async function look(): Promise<void> {
 		const rows = await store("readonly", (all) => all.getAll() as IDBRequest<Waiting[]>).catch(() => []);
-		waiting = [...rows, ...memory.values()].sort((a, b) => b.at - a.at);
+		waiting = [...rows, ...memory.values()].filter(mine).sort((a, b) => b.at - a.at);
 	}
 
 	// ---- The Pi.
@@ -244,7 +252,8 @@ function sheet(): void {
 	async function refresh(): Promise<void> {
 		if (token === "") return draw();
 		try {
-			recent = await ask<Recent>(`feedback?release=${encodeURIComponent(release)}`);
+			const which = app === "" ? "" : `&app=${encodeURIComponent(app)}`;
+			recent = await ask<Recent>(`feedback?release=${encodeURIComponent(release)}${which}`);
 			reachable = true;
 		} catch (error) {
 			unpaired(error);
@@ -645,7 +654,8 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 		} catch {
 			// The approval then has to reach this very page.
 		}
-		const address = `${approval}/${asked.challenge}/${asked.at}/${encodeURIComponent(location.origin)}`;
+		const which = app === "" ? "" : `/${app}`;
+		const address = `${approval}/${asked.challenge}/${asked.at}/${encodeURIComponent(location.origin)}${which}`;
 		// With its opener: the approval answers this page, then closes its tab.
 		blocked = window.open(address, "_blank") === null ? address : "";
 		problem = "";
@@ -979,6 +989,7 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 		const found = draft.errors ? [...errors, ...failed.map((text) => ({ level: "request", text }))] : [];
 		const fields: Record<string, string> = {
 			capture_id: id,
+			...(app === "" ? {} : { app }),
 			text: draft.text.trim(),
 			kind: draft.kind,
 			os_name: navigator.userAgent.slice(0, 70),

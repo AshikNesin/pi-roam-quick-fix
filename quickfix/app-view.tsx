@@ -38,7 +38,7 @@ const TONE: Record<CaptureState, "neutral" | "positive" | "warning" | "negative"
 const when = (time: number) =>
 	new Date(time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
-export function AppScreen({ held }: Props) {
+export function AppScreen({ held, thing }: Props) {
 	const { settings, captures, devices } = held.data;
 	const { t } = useMessages(messages);
 	const [all, setAll] = useState(false);
@@ -61,7 +61,7 @@ export function AppScreen({ held }: Props) {
 				</Button>
 			)}
 			<Devices devices={devices} held={held} host={settings.host} site={settings.site} />
-			{edit !== undefined && <Sheet host={settings.host} />}
+			{edit !== undefined && <Sheet app={thing} host={settings.host} />}
 		</div>
 	);
 }
@@ -195,9 +195,9 @@ function CaptureRow({ capture, held }: { capture: Capture; held: Held }) {
 const originOf = (host: string) => (host === "" ? window.location.origin : `https://${host}`);
 
 /** The tag that puts the sheet in a web app. */
-function Sheet({ host }: { host: string }) {
+function Sheet({ app, host }: { app: string; host: string }) {
 	const { t } = useMessages(messages);
-	const tag = `<script src="${originOf(host)}${quickfixPlugin.route("quickfix.js")}" async></script>`;
+	const tag = `<script src="${originOf(host)}${quickfixPlugin.route("quickfix.js")}" data-app="${app}" async></script>`;
 	return (
 		<section className={styles.devices}>
 			<Strong>{t("sheet")}</Strong>
