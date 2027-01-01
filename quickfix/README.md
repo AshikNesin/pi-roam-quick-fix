@@ -76,11 +76,14 @@ These bind this plugin's own shipping. An agent with a shell can do whatever you
 1. Add this tag to every page:
 
    ```html
-   <script src="http://127.0.0.1:8799/x/io.nesin.quickfix/quickfix.js" async></script>
+   <script src="http://127.0.0.1:8799/x/io.nesin.quickfix/quickfix.js" data-app="…" async></script>
    ```
+
+   Copy it from the app's page in Pi Roam, which fills in `data-app` and your Pi's address.
 
    | Attribute | |
    | --- | --- |
+   | `data-app` | which app on your Pi this one is; see [several apps](#several-apps) |
    | `data-pi` | where your Pi is, such as `https://fix.example.com`; needed only when the file comes from elsewhere |
    | `data-release` | the commit your app was built from; without it the app can't ask "Is it fixed?" |
    | `data-button="off"` | hides the button and leaves <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>.</kbd> |
@@ -96,7 +99,7 @@ your app works as ever, without the sheet. To have the sheet there anyway, holdi
 to keep visitors away from your Pi, load it from [jsDelivr](https://www.jsdelivr.com), which serves this repository's newest:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/AshikNesin/pi-roam-quick-fix@latest/quickfix.js" data-pi="https://fix.example.com" async></script>
+<script src="https://cdn.jsdelivr.net/gh/AshikNesin/pi-roam-quick-fix@latest/quickfix.js" data-pi="https://fix.example.com" data-app="…" async></script>
 ```
 
 Or serve it yourself: download it from the app's page in Pi Roam. Both need `data-pi`.
@@ -111,6 +114,23 @@ injected into your app could read it.
 
 An element's source file is found in development builds of Vue and of React up to 18, or from a `data-source` attribute.
 React 19 no longer tells it; there you get the component's name.
+
+## Several apps
+
+Add an app in Pi Roam for each one you send from: each has its own repository folder, commands, devices and captures,
+and its own tag. `data-app` in the tag is the app's id on your Pi.
+
+- A browser is connected to each app by itself, also when two are at one address: two projects you run on
+  `localhost:3000` in turn, or `/shop` and `/admin` of one site. Each asks once, and what you send from a page goes to
+  the app its tag names.
+- The approval in Pi Roam shows the app the tag names, and no other to choose.
+- A one-time link works in the app whose page made it. Opened where the tag names another app, it is refused and stays
+  good for its own.
+- One tunnel is enough: set the same **Tunnel host name** on each app.
+
+A tag without `data-app` still works. The app is then the one you approve: the one at that site, the only one, or the
+one you choose. That holds for the whole site, so two apps at one address need `data-app`. Adding it later keeps your
+browser connected. An id from another Pi, or of an app you deleted, is refused at the approval: copy the tag again.
 
 ## Connect a browser
 
@@ -161,11 +181,14 @@ curl -H "Authorization: Bearer $QUICKFIX_TOKEN" -F 'text=SAVE10 is not taken off
 | Field | |
 | --- | --- |
 | `text` | what is wrong, up to 5,000 characters; required |
+| `app` | the app's id, as `data-app` in its tag: refused when the token is another app's. Without it the token alone decides |
 | `kind` | `issue`, `feature_request` or `other`: picks the action from the app's settings |
 | `intent` | `save`, `plan`, `fix` or `ship`: the action for this one, over the settings. `ship` is `fix` unless devices may ship or the kind's action is "Fix and ship" |
 | `image`, `images` | up to 5 PNG, JPEG or WebP of 10 MB each |
 | `url`, `app_version`, `release`, `os_name`, `os_version`, `element`, `diagnostics` | context for the agent |
 | `capture_id` | 8 to 64 of `A-Z a-z 0-9 _ -`, yours: a repeat with the same one is taken once |
+
+A token is for the one app whose page made its link. `"app": "…"` beside `link` refuses a link of another app.
 
 The answer holds the capture's `id` in `data`. With the same token:
 

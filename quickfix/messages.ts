@@ -79,6 +79,8 @@ export const messages = quickfixPlugin.messages({
 		connectDenied: "Denied. You can close this tab.",
 		connectBroken: "This link can't be read. Start again from your web app.",
 		connectOver: "This request is too old. Press Connect in your web app again.",
+		connectUnknown:
+			"The tag in your web app names an app that isn't on this Pi. Copy the tag from the app's page here into your web app, then press Connect there again.",
 		connectNoApp: "Add an app to a project first, then press Connect in your web app again.",
 		badRequest: "This request can't be read. Start again from your web app.",
 		approvedBefore: "This request was approved before. Press Connect in your web app again.",
@@ -114,7 +116,7 @@ export const messages = quickfixPlugin.messages({
 		protect: "Paths only you ship, one a line",
 		sheet: "In your web app",
 		sheetNote:
-			"Add this tag to every page. Visitors see nothing. To connect your browser, open the app with #quickfix at the end of its address. To serve the file yourself, download it, change src and add data-pi with this Pi's address.",
+			"Add this tag to every page. Visitors see nothing. To connect your browser, open the app with #quickfix at the end of its address. data-app names this app: with several apps on this Pi, each one's bugs reach its own code. To serve the file yourself, download it, change src and add data-pi with this Pi's address.",
 		sheetFile: "Download quickfix.js",
 		save: "Save",
 	},

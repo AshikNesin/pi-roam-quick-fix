@@ -1,5 +1,6 @@
 // What senders reach: the in-app sheet's script to download, connecting, sending a capture, asking how it stands, answering its agent.
 // The token names the device and its app; what a device may do is the app's setting, and nothing in a message widens it. The fields and answers are FeedbackBee's, so its SDKs send here.
+// A sender may also name the app it means (a web app's tag does, with `data-app`): a token of another app is then refused, never sent on to the wrong repository.
 import { createHash } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -24,7 +25,7 @@ import {
 	PublicAddresses,
 	ServerRuntime,
 } from "@earendil-works/pi-roam/v1/server";
-import { browserName, ConnectRoute, LINK_HASH, LINK_MS } from "./connect.ts";
+import { APP, browserName, ConnectRoute, LINK_HASH, LINK_MS } from "./connect.ts";
 import type { Action, CaptureKind, Context, Settings } from "./contract.ts";
 import { approved, confirmed, replied, shipped } from "./moves.ts";
 import { quickfixPlugin } from "./plugin.ts";
@@ -98,7 +99,11 @@ const REFUSED = {
 	used: "That link was used already. Make a new one.",
 	expired: "That link is too old. Make a new one.",
 	elsewhere: "That link is for another site.",
+	other: "That link is for another app on this Pi. Make one on this app's page.",
 } as const;
+
+/** The refusal of a token that is another app's: the sheet then asks to be connected to its own. */
+const WRONG_APP = "WRONG_APP";
 
 /** An image's extension by its first bytes; what the sender calls it doesn't count. */
 export function imageType(bytes: Uint8Array): "png" | "jpg" | "webp" | undefined {
@@ -248,6 +253,13 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 			return device;
 		};
 
+		/** `named` is the app the sender means, if it says one: a device of another app sends nothing to this one. */
+		const meant = (device: DeviceRow, named: string): void => {
+			if (named !== "" && named !== device.app) {
+				throw new Refusal(403, WRONG_APP, "This device is paired with another app on this Pi.");
+			}
+		};
+
 		/**
 		 * Where an owner approves a browser: in Pi Roam at the address this was asked at, or, through a tunnel, which passes
 		 * only this plugin on, at Pi Roam's own. Without a public address that is the one on its own computer. It holds
@@ -264,14 +276,23 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 						? own.base
 						: own.origin
 					: `http://127.0.0.1:${runtime.value.listening()?.port ?? 8799}`;
-			return answer(200, { page: `${base}/?modal=${ConnectRoute}` });
+			// `apps`: this Pi's approval reads the app a tag names.
+			return answer(200, { page: `${base}/?modal=${ConnectRoute}`, apps: true });
 		};
 
 		/** Trades a one-time secret for a token: a link's, or a grant with the secret its browser kept. */
 		const connect = async (request: HttpRequest, ctx: Ctx): Promise<HttpResponse> => {
 			// No limit on tries: one would let a stranger keep you from pairing, and 128 bits aren't guessed in ten minutes.
-			const body = (await request.json(4_096)) as { link?: unknown; grant?: unknown; verifier?: unknown } | null;
-			const { link, grant, verifier } = body ?? {};
+			const body = (await request.json(4_096)) as {
+				link?: unknown;
+				grant?: unknown;
+				verifier?: unknown;
+				app?: unknown;
+			} | null;
+			const { link, grant, verifier, app } = body ?? {};
+			if (app !== undefined && (typeof app !== "string" || !APP.test(app))) {
+				throw new Refusal(400, "VALIDATION_ERROR", "app is an app's id, as its page in Pi Roam shows it.");
+			}
 			const secret =
 				typeof grant === "string" ? grant : typeof link === "string" ? link.split(LINK_HASH).pop()! : "";
 			if (secret === "") throw new Refusal(400, "VALIDATION_ERROR", "link is missing.");
@@ -281,6 +302,7 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 					hash: hashToken(secret.trim()),
 					origin: request.headers.get("origin") ?? "",
 					challenge: typeof verifier === "string" ? createHash("sha256").update(verifier).digest("hex") : "",
+					app: app ?? "",
 					called: browserName(request.headers.get("user-agent") ?? ""),
 					device: uuidv7(),
 					token: hashToken(token),
@@ -297,6 +319,7 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 			limited(device.id, SENDS_A_MINUTE);
 			const app = await appOf(device, ctx);
 			const form = await formOf(request);
+			meant(device, field(form, "app"));
 			const text = field(form, "text");
 			if (text === "" || text.length > TEXT_MAX) {
 				throw new Refusal(400, "VALIDATION_ERROR", `text is 1 to ${TEXT_MAX} characters.`);
@@ -367,6 +390,7 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 		const recent = async (request: HttpRequest, ctx: Ctx): Promise<HttpResponse> => {
 			const device = await deviceOf(request, ctx);
 			limited(`${device.id} reads`, READS_A_MINUTE);
+			meant(device, request.query.get("app") ?? "");
 			const { settings } = await appOf(device, ctx);
 			const asked = request.query.get("release") ?? "";
 			const release = /^[0-9a-f]{7,40}$/i.test(asked) ? asked : undefined;

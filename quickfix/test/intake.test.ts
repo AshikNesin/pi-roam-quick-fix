@@ -184,7 +184,8 @@ describe("an approval", () => {
 	it("keeps nothing of who asks, and is no reason to end a link", async () => {
 		const { link } = await w.holding((held, ctx) => held.pair({ name: "", site: SHOP }, ctx));
 		const asked = await w.call("GET", CONNECT, { headers: { origin: "https://evil.example.com" } });
-		assert.deepEqual(data(asked), { page: `http://127.0.0.1:${w.t.port}/?modal=io.nesin.quickfix.connect` });
+		const page = `http://127.0.0.1:${w.t.port}/?modal=io.nesin.quickfix.connect`;
+		assert.deepEqual(data(asked), { page, apps: true });
 		await Promise.all(Array.from({ length: 50 }, () => trade({ grant: "x", verifier: "y" }, SHOP)));
 		await w.approve(SHOP, browser().challenge);
 		assert.equal((await trade({ link }, SHOP)).status, 201);
@@ -193,6 +194,58 @@ describe("an approval", () => {
 	it("is at Pi Roam's own address when asked through the tunnel", async () => {
 		const asked = await w.call("GET", CONNECT, { host: "fix.example.com" });
 		assert.match(String(data(asked).page), /^http:\/\/127\.0\.0\.1:\d+\/\?modal=/);
+	});
+});
+
+describe("several apps", () => {
+	let admin: World["app"];
+	before(async () => {
+		admin = await w.another("Shop admin");
+	});
+	const browser = () => {
+		const verifier = randomBytes(24).toString("hex");
+		return { verifier, challenge: createHash("sha256").update(verifier).digest("hex") };
+	};
+	const trade = (body: object) => w.call("POST", CONNECT, { body, headers: { origin: SHOP } });
+	const sent = async () => [await count(), (await w.captures(admin)).items.length];
+
+	it("sends what names another app nowhere", async () => {
+		const before = await sent();
+		const other = await w.send(token, { text: "The users table is empty", intent: "save", app: admin });
+		assert.match(refusal(other), /^403 WRONG_APP .*another app/);
+		const read = await w.call("GET", `${FEEDBACK}?app=${admin}`, { headers: { authorization: `Bearer ${token}` } });
+		assert.equal(refusedAs(read), "WRONG_APP");
+		assert.deepEqual(await sent(), before);
+		assert.equal((await w.send(token, { text: "The total is off", intent: "save", app: w.app })).status, 201);
+		const own = await w.call("GET", `${FEEDBACK}?app=${w.app}`, { headers: { authorization: `Bearer ${token}` } });
+		assert.equal(own.status, 200);
+		// What names no app goes where its token says, as ever.
+		assert.equal((await w.send(token, { text: "Still off", intent: "save" })).status, 201);
+		assert.deepEqual(await sent(), [before[0]! + 2, before[1]]);
+	});
+
+	it("trades a link only for the app it was made on, and leaves it for that one", async () => {
+		const { link } = await w.holding(
+			(held, ctx) => held.pair({ name: "", site: SHOP }, ctx),
+			w.owner,
+			w.project,
+			admin,
+		);
+		assert.match(refusal(await trade({ link, app: w.app })), /^403 FORBIDDEN .*another app/);
+		assert.match(refusal(await trade({ link, app: "not an id" })), /^400 VALIDATION_ERROR /);
+		const made = await trade({ link, app: admin });
+		assert.equal(made.status, 201);
+		const theirs = String(data(made).token);
+		assert.equal((await w.send(theirs, { text: "No users", kind: "other", app: admin })).status, 201);
+		assert.equal(refusedAs(await w.send(theirs, { text: "No users", kind: "other", app: w.app })), "WRONG_APP");
+		assert.equal((await w.captures(admin)).items[0]?.text, "No users");
+	});
+
+	it("trades an approval only for the app it was given for", async () => {
+		const { verifier, challenge } = browser();
+		const { grant } = await w.approve(SHOP, challenge, w.owner, admin);
+		assert.match(refusal(await trade({ grant, verifier, app: w.app })), /^403 FORBIDDEN .*another app/);
+		assert.equal((await trade({ grant, verifier, app: admin })).status, 201);
 	});
 });
 

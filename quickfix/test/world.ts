@@ -115,6 +115,13 @@ export async function world(
 		return { project: made.workspace, app: thing as AppId };
 	});
 
+	/** One more app in the same project. */
+	const another = (name: string) =>
+		asServer(async (ctx) => {
+			const input = { workspace: project, name, input: {} as never, by };
+			return (await makeThing(await ctx.get(Things, {}), AppKind, input, ctx)).thing as AppId;
+		});
+
 	/** Stops the server and starts it again on the same data. */
 	const restart = async () => {
 		t = await t.restart(context);
@@ -125,9 +132,10 @@ export async function world(
 		fn: (held: Held, ctx: Ctx<PiRoamPrincipal>) => Promise<T>,
 		who: PagePerson = owner,
 		workspace: WorkspaceId = project,
+		thing: AppId = app,
 	) =>
 		as(who, async (ctx) => {
-			const held = await ctx.get(AppKind.contract, { workspace, thing: app });
+			const held = await ctx.get(AppKind.contract, { workspace, thing });
 			return fn(edits(held)!, ctx);
 		});
 	await holding((held, ctx) => held.configure({ ...FIRST_SETTINGS, folder, ...settings }, ctx));
@@ -213,14 +221,16 @@ export async function world(
 		(await call("GET", `${FEEDBACK}?release=${release}`, { headers: { authorization: `Bearer ${token}` } })).body
 			.data as { devices: string; captures: Record<string, unknown>[] };
 	/** The captures as they are kept, with what came along. */
-	const captures = () => asServer(async (ctx) => (await ctx.get(Store, {})).captures.ofApp.page({ app }, 20, ctx));
+	const captures = (of: AppId = app) =>
+		asServer(async (ctx) => (await ctx.get(Store, {})).captures.ofApp.page({ app: of }, 20, ctx));
 	/** An owner's approval of a browser, as its page asks for it. */
-	const approve = (origin: string, challenge: string, who: PagePerson = owner) =>
+	const approve = (origin: string, challenge: string, who: PagePerson = owner, of: AppId = app) =>
 		as(who, async (ctx) => {
 			const held = await ctx.get(Connect, {});
-			return held.approve({ app, name: "Chrome on Mac", origin, challenge }, ctx);
+			return held.approve({ app: of, name: "Chrome on Mac", origin, challenge }, ctx);
 		});
 	return {
+		another,
 		approve,
 		captures,
 		get t() {

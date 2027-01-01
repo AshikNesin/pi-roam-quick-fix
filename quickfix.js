@@ -1,4 +1,4 @@
-/*! Quick fix 0.4.0 | MIT | github.com/AshikNesin/pi-roam-quick-fix | written by `npm run sheet` */
+/*! Quick fix 0.5.0 | MIT | github.com/AshikNesin/pi-roam-quick-fix | written by `npm run sheet` */
 (function sheet()       {
 	/** A capture as the Pi answers it, or one that waits here. */
 	/** A request to be connected: `verifier` never leaves this browser but to the Pi, and only its hash is in the link. */
@@ -14,10 +14,15 @@
 	const api = new URL("/x/io.nesin.quickfix/api/v1/", pi).href;
 	const release = script.dataset.release ?? "";
 	const pill = script.dataset.button !== "off";
-	const TOKEN = `quickfix ${api}`;
+	/** The app this tag is for, by its id on the Pi; `""`: it names none, and the token alone says which it is. */
+	const app = /^[\w-]{1,64}$/.test(script.dataset.app ?? "") ? script.dataset.app  : "";
+	if (app === "" && script.dataset.app) console.warn("Quick fix: data-app isn't an app's id, and is left out.");
+	/** Where a tag that names no app keeps its token: also what this browser held before the tag named one. */
+	const UNNAMED = `quickfix ${api}`;
+	const TOKEN = app === "" ? UNNAMED : `${UNNAMED} ${app}`;
 	const HASH = "#quickfix";
 	/** This browser's request, also for the tab an approval comes back in. */
-	const ASKED = `quickfix asked ${api}`;
+	const ASKED = app === "" ? `quickfix asked ${api}` : `quickfix asked ${api} ${app}`;
 	/** How long a request waits for its approval. */
 	const ASKED_MS = 10 * 60_000;
 	const STATES                                   = {
@@ -46,7 +51,11 @@
 		["fix", "Fix, I ship"],
 		["ship", "Fix and ship"],
 	];
+	/** The token is the one kept before the tag named its app, until the Pi says it is this app's. */
+	let borrowed = false;
 	let token = stored();
+	/** The Pi's approval reads the app a tag names. */
+	let named = false;
 	let view                                                             = "closed";
 	let recent                    ;
 	let waiting            = [];
@@ -81,13 +90,18 @@
 	}
 	function stored()         {
 		try {
-			return localStorage.getItem(TOKEN) ?? "";
+			const own = localStorage.getItem(TOKEN) ?? "";
+			if (own !== "" || app === "") return own;
+			const old = localStorage.getItem(UNNAMED) ?? "";
+			borrowed = old !== "";
+			return old;
 		} catch {
 			return "";
 		}
 	}
 	function keep(value        )       {
 		token = value;
+		borrowed = false;
 		try {
 			if (value === "") localStorage.removeItem(TOKEN);
 			else localStorage.setItem(TOKEN, value);
@@ -125,18 +139,33 @@
 		await store("readwrite", (rows) => rows.delete(id)).catch(() => {});
 		await look();
 	}
+	/** Whether `row` waits for this tag's app: the site's other apps keep theirs in the same place. */
+	function mine(row         )          {
+		if (row.fields.app !== undefined) return row.fields.app === app;
+		// From before tags named their app: it was written for the token of then.
+		if (app === "") return true;
+		try {
+			return token !== "" && localStorage.getItem(UNNAMED) === token;
+		} catch {
+			return false;
+		}
+	}
 	async function look()                {
 		const rows = await store("readonly", (all) => all.getAll()                         ).catch(() => []);
-		waiting = [...rows, ...memory.values()].sort((a, b) => b.at - a.at);
+		waiting = [...rows, ...memory.values()].filter(mine).sort((a, b) => b.at - a.at);
 	}
 	// ---- The Pi.
 	class Refused extends Error {
 		         status        ;
-		constructor(status        , message        ) {
+		         code        ;
+		constructor(status        , message        , code = "") {
 			super(message);
 			this.status = status;
+			this.code = code;
 		}
 	}
+	/** The token is another app's. */
+	const wrongApp = (error         ) => error instanceof Refused && error.code === "WRONG_APP";
 	async function ask   (path        , init              = {})             {
 		let answer          ;
 		try {
@@ -153,7 +182,7 @@
 		// A tunnel's own error page is no answer of the Pi's.
 		if (body?.data === undefined && body?.error === undefined) throw new Refused(0, "Your Pi isn't reachable.");
 		if (!answer.ok || body.data === undefined) {
-			throw new Refused(answer.status, body.error?.message ?? "Something went wrong.");
+			throw new Refused(answer.status, body.error?.message ?? "Something went wrong.", body.error?.code);
 		}
 		return body.data;
 	}
@@ -162,13 +191,23 @@
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify(value),
 	});
-	/** Unpaired on the Pi: what waits here stays for the next pairing. */
+	/** Unpaired on the Pi, or paired with another of its apps: what waits here stays for the next pairing. */
 	function unpaired(error         )       {
-		if (error instanceof Refused && error.status === 401) {
-			keep("");
-			if (view !== "closed") connecting();
-			problem = "This browser isn't paired any more.";
+		const gone = error instanceof Refused && error.status === 401;
+		if (!gone && !wrongApp(error)) return;
+		// The other app's token stays where that app finds it; one the Pi no longer knows is nobody's.
+		if (gone && borrowed) {
+			try {
+				localStorage.removeItem(UNNAMED);
+			} catch {
+				// Nothing was kept.
+			}
 		}
+		keep("");
+		if (view !== "closed") connecting();
+		problem = gone
+			? "This browser isn't paired any more."
+			: "This browser is connected to another app on this Pi. Connect it to this one too.";
 	}
 	let flushing = false;
 	async function flush()                {
@@ -190,7 +229,7 @@
 				} catch (error) {
 					unpaired(error);
 					const status = error instanceof Refused ? error.status : 0;
-					if (status === 0 || status === 401 || status === 429 || status >= 500) break;
+					if (status === 0 || status === 401 || status === 429 || status >= 500 || wrongApp(error)) break;
 					await put({ ...row, refused: (error         ).message });
 				}
 			}
@@ -202,8 +241,11 @@
 	async function refresh()                {
 		if (token === "") return draw();
 		try {
-			recent = await ask        (`feedback?release=${encodeURIComponent(release)}`);
+			const which = app === "" ? "" : `&app=${encodeURIComponent(app)}`;
+			recent = await ask        (`feedback?release=${encodeURIComponent(release)}${which}`);
 			reachable = true;
+			// The Pi took it for this app: from now on it is kept as this app's.
+			if (borrowed) keep(token);
 		} catch (error) {
 			unpaired(error);
 			reachable = !(error instanceof Refused && error.status === 0);
@@ -562,7 +604,9 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 		if (approval === "") void act(whereTo);
 	}
 	async function whereTo()                {
-		approval = (await ask                  ("connect")).page;
+		const { page, apps } = await ask                                  ("connect");
+		approval = page;
+		named = apps === true;
 	}
 	/** A new request each time: the Pi approves one once. */
 	function request()       {
@@ -573,7 +617,9 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 		} catch {
 			// The approval then has to reach this very page.
 		}
-		const address = `${approval}/${asked.challenge}/${asked.at}/${encodeURIComponent(location.origin)}`;
+		// A Pi from before apps were named would take the longer address for a broken one.
+		const which = app !== "" && named ? `/${app}` : "";
+		const address = `${approval}/${asked.challenge}/${asked.at}/${encodeURIComponent(location.origin)}${which}`;
 		// With its opener: the approval answers this page, then closes its tab.
 		blocked = window.open(address, "_blank") === null ? address : "";
 		problem = "";
@@ -621,7 +667,10 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 		go("connect");
 		await act(async () => {
 			try {
-				const { token: made } = await ask                   ("connect", json(secret));
+				const { token: made } = await ask                   (
+					"connect",
+					json(app === "" ? secret : { ...secret, app }),
+				);
 				given = undefined;
 				forget();
 				connected(made);
@@ -895,6 +944,7 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 		const found = draft.errors ? [...errors, ...failed.map((text) => ({ level: "request", text }))] : [];
 		const fields                         = {
 			capture_id: id,
+			...(app === "" ? {} : { app }),
 			text: draft.text.trim(),
 			kind: draft.kind,
 			os_name: navigator.userAgent.slice(0, 70),

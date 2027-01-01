@@ -92,6 +92,8 @@ async function bring(answer: { challenge: string; grant?: string }, origin: stri
 function Approval({ asked, held }: { asked: Request; held: Held<typeof Connect, typeof NO_READ> }) {
 	const { t } = useMessages(messages);
 	const { challenge, origin } = asked;
+	/** The tag in the web app names its app: there is nothing to choose. */
+	const named = asked.app !== "";
 	const { apps: listApps, approve } = held.plain;
 	const listing = useAction(held);
 	const action = useAction(held);
@@ -105,6 +107,10 @@ function Approval({ asked, held }: { asked: Request; held: Held<typeof Connect, 
 		void listing.run(async (ctx) => {
 			const all = await listApps({}, ctx);
 			setApps(all);
+			if (named) {
+				if (all.some((one) => one.app === asked.app)) setPicked(asked.app);
+				return;
+			}
 			// The one at this site, else the only one. Between several an owner chooses.
 			const known = all.filter(({ site }) => siteOf(site) === origin);
 			const [first, ...more] = known.length > 0 ? known : all;
@@ -125,13 +131,16 @@ function Approval({ asked, held }: { asked: Request; held: Held<typeof Connect, 
 	if (ended !== undefined) return <Text role="status">{t(ended)}</Text>;
 	if (apps === undefined) return <ErrorLine text={listing.error} />;
 	if (apps.length === 0) return <Text>{t("connectNoApp")}</Text>;
+	// Another Pi's app, or one that was deleted: approving any other would send this site's bugs to the wrong code.
+	if (named && apps.every((one) => one.app !== asked.app)) return <Text>{t("connectUnknown")}</Text>;
 	const app = apps.find((one) => one.app === picked);
+	const only = named ? app : apps.length === 1 ? apps[0] : undefined;
 	const elsewhere = app !== undefined && app.site !== "" && siteOf(app.site) !== origin;
 	return (
 		<>
 			<RowList>
-				{apps.length === 1 ? (
-					<ValueRow label={t("connectApp")} value={apps[0]!.name} />
+				{only !== undefined ? (
+					<ValueRow label={t("connectApp")} value={only.name} />
 				) : (
 					<PickRow
 						label={t("connectApp")}

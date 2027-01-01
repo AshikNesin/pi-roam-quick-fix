@@ -264,7 +264,7 @@ const NewLink = obj({
 	site: str(),
 });
 /** Why a one-time secret isn't taken. */
-const Refused = oneOf("unknown", "used", "expired", "elsewhere");
+const Refused = oneOf("unknown", "used", "expired", "elsewhere", "other");
 /** How long a used or old one is kept, to say which it was. */
 const KEPT_MS = 24 * 60 * 60_000;
 
@@ -287,9 +287,20 @@ export const Store = quickfixPlugin.local("store", {
 		removeApp: method(obj({ app: AppId })),
 		/** Adds a one-time secret; `false` when its browser's request was approved before. */
 		addLink: method(NewLink, union([lit(true), lit(false)])),
-		/** Trades a one-time secret for a device, once. `called`: the device's name when the owner gave none. */
+		/**
+		 * Trades a one-time secret for a device, once. `called`: the device's name when the owner gave none. `app`: the
+		 * one the sender's tag names, which the secret has to be for; `""`: it names none.
+		 */
 		redeem: method(
-			obj({ hash: str(), origin: str(), challenge: str(), called: str(), device: str(), token: str() }),
+			obj({
+				hash: str(),
+				origin: str(),
+				challenge: str(),
+				app: str(),
+				called: str(),
+				device: str(),
+				token: str(),
+			}),
 			union([DeviceRow, obj({ refused: Refused })]),
 		),
 		/** The device whose token hashes to `hash`, marked seen. */
@@ -409,7 +420,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					if (site !== "") tx.update(apps, { app: row.app }, { settings: { ...app.settings, site } });
 					return true as const;
 				}, ctx),
-			redeem: ({ hash, origin, challenge, called, device, token }, ctx) =>
+			redeem: ({ hash, origin, challenge, app, called, device, token }, ctx) =>
 				self.tx(async (tx) => {
 					const row = await tx.get(links, { hash });
 					// A grant without its browser's secret reads as a wrong one, and is still there for that browser.
@@ -417,6 +428,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					// A browser always names its site. What names none is no browser, and has no part in an approval.
 					if (origin === "" ? row.challenge !== "" : origin !== row.origin)
 						return { refused: "elsewhere" as const };
+					// Two apps at one site: a secret made for one connects nothing to the other. It stays for its own.
+					if (app !== "" && app !== row.app) return { refused: "other" as const };
 					const now = epochNow();
 					if (row.used === 1) return { refused: "used" as const };
 					if (row.until < now) return { refused: "expired" as const };

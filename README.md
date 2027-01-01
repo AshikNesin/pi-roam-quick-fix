@@ -41,10 +41,11 @@ Or without a terminal, such as with the macOS app: search for **Plugins** in Pi 
 Point your web app at it with one line, on every page:
 
 ```html
-<script src="http://127.0.0.1:8799/x/io.nesin.quickfix/quickfix.js" async></script>
+<script src="http://127.0.0.1:8799/x/io.nesin.quickfix/quickfix.js" data-app="…" async></script>
 ```
 
-That is your Pi on this computer; the app's page in Pi Roam shows the tag with your own address. Visitors see nothing: only a
+That is your Pi on this computer; copy the tag from the app's page in Pi Roam, which fills in your own address and
+`data-app`, the app it is for. [Several apps](./quickfix/README.md#several-apps) on one Pi each have their own. Visitors see nothing: only a
 browser you connected does. For an app that is online, set up a
 [tunnel](./quickfix/README.md#reach-it-from-outside) first, or Chrome asks every visitor for access to their device.
 
