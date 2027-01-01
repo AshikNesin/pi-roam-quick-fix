@@ -1,7 +1,6 @@
 // What senders reach: the in-app sheet's script to download, connecting, sending a capture, asking how it stands, answering its agent.
-// The token names the device and its app; what a device may do is the app's setting, and nothing in a message widens it. The fields and answers are FeedbackBee's, so its SDKs send here.
+// The token names the device; what a device may do is the app's setting, and nothing in a message widens it. The fields and answers are FeedbackBee's, so its SDKs send here.
 // A device is connected once, for every app of the Pi. A sender names the app it means (a web app's tag does, with `data-app`); what names none goes to the app the device was connected on.
-// A device from before 0.5.0 is its own app's alone: naming another with it is refused, never sent on to the wrong repository.
 import { createHash } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -101,13 +100,6 @@ const REFUSED = {
 	expired: "That link is too old. Make a new one.",
 	elsewhere: "That link is for another site.",
 } as const;
-
-/** The refusal of a token that is one app's alone, for another: the sheet then asks to be connected anew. */
-const WRONG_APP = "WRONG_APP";
-
-/** Whether `device` may not send to the app a request names (`""`: none): one from before 0.5.0 reaches its own alone. */
-export const keptOut = (device: Pick<DeviceRow, "app" | "wide">, named: string): boolean =>
-	named !== "" && named !== device.app && device.wide === 0;
 
 /** An image's extension by its first bytes; what the sender calls it doesn't count. */
 export function imageType(bytes: Uint8Array): "png" | "jpg" | "webp" | undefined {
@@ -257,16 +249,10 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 			return device;
 		};
 
-		/**
-		 * The app a request is for: the one it names, else the one its device was connected on. A device of one app alone
-		 * reaches no other.
-		 */
+		/** The app a request is for: the one it names, else the one its device was connected on. */
 		const meant = (device: DeviceRow, named: string, ctx: Ctx) => {
 			if (named !== "" && !APP.test(named)) {
 				throw new Refusal(400, "VALIDATION_ERROR", "app is an app's id, as its page in Pi Roam shows it.");
-			}
-			if (keptOut(device, named)) {
-				throw new Refusal(403, WRONG_APP, "This device is paired with one app only. Connect it again.");
 			}
 			return appRow(named === "" ? device.app : (named as AppId), ctx);
 		};
@@ -287,8 +273,7 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 						? own.base
 						: own.origin
 					: `http://127.0.0.1:${runtime.value.listening()?.port ?? 8799}`;
-			// `apps`: this Pi's approval reads the app a tag names.
-			return answer(200, { page: `${base}/?modal=${ConnectRoute}`, apps: true });
+			return answer(200, { page: `${base}/?modal=${ConnectRoute}` });
 		};
 
 		/** Trades a one-time secret for a token: a link's, or a grant with the secret its browser kept. */
@@ -383,10 +368,7 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 		const status = async (request: HttpRequest, ctx: Ctx): Promise<HttpResponse> => {
 			const device = await deviceOf(request, ctx);
 			const row = await store.capture({ id: request.params.id ?? "" }, ctx);
-			// Its own, in whichever app; and, as ever, any of the app it was connected on.
-			if (row === null || (row.deviceId !== device.id && row.app !== device.app)) {
-				throw new Refusal(404, "NOT_FOUND", "No such capture.");
-			}
+			if (row === null || row.deviceId !== device.id) throw new Refusal(404, "NOT_FOUND", "No such capture.");
 			return answer(200, said(row, (await appRow(row.app, ctx)).settings));
 		};
 

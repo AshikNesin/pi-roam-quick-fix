@@ -14,10 +14,8 @@
 
 - A device reads back only the captures of the app it asks for.
 
-A tag without `data-app` works as before: what it sends goes to the app the browser was connected on. Devices paired
-before stay paired, with their own app alone; a browser among them asks to connect once more when you open another app,
-and is then good for all. For `data-app` to count, both the plugin and `quickfix.js` have to be 0.5.0. There is no way
-back to 0.4.0 with the same data.
+A tag without `data-app` sends to the app the browser was connected on. Devices paired before are good for every app
+now. Both the plugin and `quickfix.js` have to be 0.5.0.
 
 ## [0.4.0]
 

@@ -419,33 +419,6 @@ describe("two apps at one address", () => {
 		await context.close();
 	});
 
-	it("asks a browser that was paired with one app only to connect once more", async () => {
-		const context = await fresh();
-		await (await signIn(context)).close();
-		const tab = await context.newPage();
-		await tab.goto(url);
-		const key = `quickfix ${pi}${quickfixPlugin.route("api/v1/")}`;
-		await tab.evaluate(([name, value]) => localStorage.setItem(name!, value!), [key, await w.pair("Before")]);
-		// As the Pi answers a device from before 0.5.0 that names another app.
-		const refusal = { code: "WRONG_APP", message: "This device is paired with one app only. Connect it again." };
-		await tab.route(`${pi}/**/feedback?*`, (route) =>
-			route.fulfill({
-				status: 403,
-				contentType: "application/json",
-				headers: { "access-control-allow-origin": "*" },
-				body: JSON.stringify({ success: false, error: refusal }),
-			}),
-		);
-		await tab.goto(`${tagged(admin)}#quickfix`);
-		await tab.getByText("This browser was connected to one app only.").waitFor();
-		await tab.unroute(`${pi}/**/feedback?*`);
-		const opened = tab.waitForEvent("popup");
-		await button(tab, "Connect").click();
-		await (await opened).getByRole("button", { name: "Approve" }).click();
-		await connected(tab);
-		await context.close();
-	});
-
 	it("approves nothing for an app this Pi doesn't have", async () => {
 		const context = await fresh();
 		await (await signIn(context)).close();

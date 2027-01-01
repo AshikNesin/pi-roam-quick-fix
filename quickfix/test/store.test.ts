@@ -21,7 +21,7 @@ import {
 import { callerKey, openNodeSqliteDatabase } from "@earendil-works/pi-roam/v1/server";
 import { FIRST_SETTINGS } from "../contract.ts";
 import { quickfixPlugin } from "../plugin.ts";
-import { type AppId, AppsV1, AppsV2, CapturesV1, DevicesV1 as Devices, Store, serveStore } from "../store.ts";
+import { type AppId, AppsV1, AppsV2, CapturesV1, Devices, Store, serveStore } from "../store.ts";
 
 const app = "app-1" as AppId;
 const settings = {
@@ -152,11 +152,7 @@ it("keeps 0.3.0's settings and the browsers that are paired", async () => {
 				const store = await host.get(Store, {}, context);
 				const [row] = (await store.apps.one.page({ app }, 1, context)).items;
 				assert.deepEqual(row!.settings, { ...before, site: "" });
-				// Still its own app's alone: nobody approved it for the others.
-				const kept = await store.deviceOf({ hash: "hash-1" }, context);
-				assert.deepEqual([kept?.name, kept?.wide], ["Chrome", 0]);
-				assert.equal((await store.devices.ofApp.page({ app }, 5, context)).items.length, 1);
-				assert.equal((await store.devices.wide.page({}, 5, context)).items.length, 0);
+				assert.equal((await store.deviceOf({ hash: "hash-1" }, context))?.name, "Chrome");
 			},
 		);
 	} finally {

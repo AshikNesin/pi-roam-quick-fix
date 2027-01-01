@@ -77,8 +77,6 @@ function sheet(): void {
 	];
 
 	let token = stored();
-	/** The Pi's approval reads the app a tag names. */
-	let named = false;
 	let view: "closed" | "connect" | "pick" | "form" | "list" | "thread" = "closed";
 	let recent: Recent | undefined;
 	let waiting: Waiting[] = [];
@@ -178,16 +176,11 @@ function sheet(): void {
 
 	class Refused extends Error {
 		readonly status: number;
-		readonly code: string;
-		constructor(status: number, message: string, code = "") {
+		constructor(status: number, message: string) {
 			super(message);
 			this.status = status;
-			this.code = code;
 		}
 	}
-
-	/** The token is from before 0.5.0, for one app alone, and this tag names another. */
-	const wrongApp = (error: unknown) => error instanceof Refused && error.code === "WRONG_APP";
 
 	async function ask<T>(path: string, init: RequestInit = {}): Promise<T> {
 		let answer: Response;
@@ -201,12 +194,12 @@ function sheet(): void {
 			throw new Refused(0, "Your Pi isn't reachable.");
 		}
 		const body = (await answer.json().catch(() => undefined)) as
-			| { data?: T; error?: { message?: string; code?: string } }
+			| { data?: T; error?: { message?: string } }
 			| undefined;
 		// A tunnel's own error page is no answer of the Pi's.
 		if (body?.data === undefined && body?.error === undefined) throw new Refused(0, "Your Pi isn't reachable.");
 		if (!answer.ok || body.data === undefined) {
-			throw new Refused(answer.status, body.error?.message ?? "Something went wrong.", body.error?.code);
+			throw new Refused(answer.status, body.error?.message ?? "Something went wrong.");
 		}
 		return body.data;
 	}
@@ -217,16 +210,13 @@ function sheet(): void {
 		body: JSON.stringify(value),
 	});
 
-	/** Unpaired on the Pi, or paired with one of its apps alone: what waits here stays for the next pairing. */
+	/** Unpaired on the Pi: what waits here stays for the next pairing. */
 	function unpaired(error: unknown): void {
-		const gone = error instanceof Refused && error.status === 401;
-		if (!gone && !wrongApp(error)) return;
-		// The next connection is for every app, the one it had too.
-		keep("");
-		if (view !== "closed") connecting();
-		problem = gone
-			? "This browser isn't paired any more."
-			: "This browser was connected to one app only. Connect it once more, for every app on your Pi.";
+		if (error instanceof Refused && error.status === 401) {
+			keep("");
+			if (view !== "closed") connecting();
+			problem = "This browser isn't paired any more.";
+		}
 	}
 
 	let flushing = false;
@@ -249,7 +239,7 @@ function sheet(): void {
 				} catch (error) {
 					unpaired(error);
 					const status = error instanceof Refused ? error.status : 0;
-					if (status === 0 || status === 401 || status === 429 || status >= 500 || wrongApp(error)) break;
+					if (status === 0 || status === 401 || status === 429 || status >= 500) break;
 					await put({ ...row, refused: (error as Error).message });
 				}
 			}
@@ -652,9 +642,7 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 	}
 
 	async function whereTo(): Promise<void> {
-		const { page, apps } = await ask<{ page: string; apps?: boolean }>("connect");
-		approval = page;
-		named = apps === true;
+		approval = (await ask<{ page: string }>("connect")).page;
 	}
 
 	/** A new request each time: the Pi approves one once. */
@@ -666,8 +654,7 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 		} catch {
 			// The approval then has to reach this very page.
 		}
-		// A Pi from before apps were named would take the longer address for a broken one.
-		const which = app !== "" && named ? `/${app}` : "";
+		const which = app === "" ? "" : `/${app}`;
 		const address = `${approval}/${asked.challenge}/${asked.at}/${encodeURIComponent(location.origin)}${which}`;
 		// With its opener: the approval answers this page, then closes its tab.
 		blocked = window.open(address, "_blank") === null ? address : "";

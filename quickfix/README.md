@@ -132,9 +132,6 @@ You connect a browser once, not once for each app. A connected browser or device
 A tag without `data-app` still works: what it sends goes to the app the browser was connected on. An id from another
 Pi, or of an app you deleted, is refused: copy the tag again.
 
-Devices paired before 0.5.0 stay with the one app they were paired with. Such a browser asks to connect once more when
-you open another app, and is then good for all.
-
 ## Connect a browser
 
 **The browser you use Pi Roam in.** Open your app with `#quickfix` at the end of its address and press **Connect**. Pi Roam

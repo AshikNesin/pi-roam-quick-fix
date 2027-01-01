@@ -8,7 +8,6 @@ import { BACKGROUND_CONTEXT as context, type EpochMs, epochNow } from "@earendil
 import { hashToken } from "@earendil-works/pi-roam/v1/server";
 import { person } from "@earendil-works/pi-roam/v1/testing";
 import { FIRST_SETTINGS, type Settings } from "../contract.ts";
-import { keptOut } from "../intake.ts";
 import { Store } from "../store.ts";
 import { type Answer, CONNECT, FEEDBACK, PNG, type World, world } from "./world.ts";
 
@@ -185,8 +184,7 @@ describe("an approval", () => {
 	it("keeps nothing of who asks, and is no reason to end a link", async () => {
 		const { link } = await w.holding((held, ctx) => held.pair({ name: "", site: SHOP }, ctx));
 		const asked = await w.call("GET", CONNECT, { headers: { origin: "https://evil.example.com" } });
-		const page = `http://127.0.0.1:${w.t.port}/?modal=io.nesin.quickfix.connect`;
-		assert.deepEqual(data(asked), { page, apps: true });
+		assert.deepEqual(data(asked), { page: `http://127.0.0.1:${w.t.port}/?modal=io.nesin.quickfix.connect` });
 		await Promise.all(Array.from({ length: 50 }, () => trade({ grant: "x", verifier: "y" }, SHOP)));
 		await w.approve(SHOP, browser().challenge);
 		assert.equal((await trade({ link }, SHOP)).status, 201);
@@ -253,14 +251,6 @@ describe("several apps", () => {
 		await w.holding((held, ctx) => held.unpair({ device: id }, ctx));
 		assert.ok(!(await names(admin)).includes("Tablet"));
 		assert.equal(refusedAs(await w.send(theirs, { text: "Again", app: admin })), "UNAUTHORIZED");
-	});
-
-	it("keeps a device from before 0.5.0 to the app it was paired with", () => {
-		const old = { app: w.app, wide: 0 } as const;
-		assert.deepEqual(
-			[keptOut(old, admin), keptOut(old, w.app), keptOut(old, ""), keptOut({ ...old, wide: 1 }, admin)],
-			[true, false, false, false],
-		);
 	});
 });
 

@@ -49,19 +49,8 @@ export const AppId = str<AppId>();
 export const AppRow = obj({ app: AppId, workspace: WorkspaceId, owner: PersonId, settings: Settings });
 export type AppRow = Static<typeof AppRow>;
 
-/**
- * A device. `wide`: it sends to every app of this Pi, and `app` is only the one it was connected on, where what names
- * no app goes. One from before 0.5.0 is its own app's alone.
- */
-export const DeviceRow = obj({
-	id: str(),
-	app: AppId,
-	name: str(),
-	hash: str(),
-	pairedAt: EpochMs,
-	seenAt: EpochMs,
-	wide: union([lit(0), lit(1)]),
-});
+/** A device: it sends to every app of this Pi. `app` is the one it was connected on, where what names no app goes. */
+export const DeviceRow = obj({ id: str(), app: AppId, name: str(), hash: str(), pairedAt: EpochMs, seenAt: EpochMs });
 export type DeviceRow = Static<typeof DeviceRow>;
 
 /** The step the runner is at, for the states it acts on; `none` for the rest. */
@@ -220,19 +209,11 @@ const Links = evolveTable(LinksV1, (t) =>
 		.add("used", int({ default: 0 }))
 		.index("by_challenge", ["challenge", "hash"]),
 );
-export const DevicesV1 = quickfixPlugin.table("devices", {
+export const Devices = quickfixPlugin.table("devices", {
 	version: 1,
 	columns: { id: str(), app: AppId, name: str(), hash: str(), pairedAt: EpochMs, seenAt: EpochMs },
 	key: ["id"],
 	indexes: { by_app: ["app", "pairedAt"], by_hash: ["hash"] },
-});
-const Devices = evolveTable(DevicesV1, (t) =>
-	t.add("wide", int({ default: 0 })).index("by_wide", ["wide", "pairedAt"]),
-);
-/** A stored device as code reads it. */
-const device = (row: Omit<DeviceRow, "wide"> & { readonly wide: number }): DeviceRow => ({
-	...row,
-	wide: row.wide === 1 ? 1 : 0,
 });
 export const CapturesV1 = quickfixPlugin.table("captures", {
 	version: 1,
@@ -294,8 +275,8 @@ export const Store = quickfixPlugin.local("store", {
 	params: {},
 	members: {
 		apps: queries(AppRow, { one: obj({ app: AppId }), all: obj({}) }),
-		/** `ofApp`: the ones that are this app's alone. `wide`: the ones every app has. */
-		devices: queries(DeviceRow, { ofApp: obj({ app: AppId }), wide: obj({}) }),
+		/** Every app has every device. */
+		devices: queries(DeviceRow, { all: obj({}) }),
 		captures: queries(CaptureRow, {
 			ofApp: obj({ app: AppId }),
 			ofDevice: obj({ device: str() }),
@@ -317,7 +298,7 @@ export const Store = quickfixPlugin.local("store", {
 		),
 		/** The device whose token hashes to `hash`, marked seen. */
 		deviceOf: method(obj({ hash: str() }), union([DeviceRow, nul()])),
-		removeDevice: method(obj({ app: AppId, device: str() })),
+		removeDevice: method(obj({ device: str() })),
 		capture: method(obj({ id: str() }), union([CaptureRow, nul()])),
 		/** Adds a capture; one already there by its id is answered as it is. */
 		add: method(CaptureRow, obj({ added: union([lit(true), lit(false)]), row: CaptureRow })),
@@ -369,17 +350,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			),
 			devices: self.queries(
 				devices,
-				{ map: device, reads: ["id", "app", "name", "hash", "pairedAt", "seenAt", "wide"] },
-				{
-					ofApp: ({ app }: { app: AppId }) =>
-						query(Devices)
-							.where((row) => and(eq(row.app, app), eq(row.wide, 0)))
-							.orderBy((row) => row.pairedAt, "asc"),
-					wide: (_all: object) =>
-						query(Devices)
-							.where((row) => eq(row.wide, 1))
-							.orderBy((row) => row.pairedAt, "asc"),
-				},
+				{ map: (row) => row, reads: ["id", "app", "name", "hash", "pairedAt", "seenAt"] },
+				{ all: (_all: object) => query(Devices).orderBy((row) => row.pairedAt, "asc") },
 			),
 			captures: self.queries(
 				captures,
@@ -416,17 +388,13 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				self.tx(async (tx) => {
 					tx.delete(apps, { app });
 					tx.deleteWhere(links, (row) => eq(row.app, app));
-					// What every app has stays with the others, at one of them; with none left it goes too.
+					// The devices stay with the other apps, at one of them; with none left they go too.
 					const [next] = (await tx.page(apps, query(Apps), 2)).items.filter((row) => row.app !== app);
-					const moved = query(Devices).where((row) => and(eq(row.app, app), eq(row.wide, 1)));
-					if (next !== undefined) {
-						for (const row of (await tx.page(devices, moved, 500)).items) {
-							tx.update(devices, { id: row.id }, { app: next.app });
-						}
+					const theirs = query(Devices).where((row) => eq(row.app, app));
+					for (const row of (await tx.page(devices, theirs, 500)).items) {
+						if (next === undefined) tx.delete(devices, { id: row.id });
+						else tx.update(devices, { id: row.id }, { app: next.app });
 					}
-					tx.deleteWhere(devices, (row) =>
-						next === undefined ? eq(row.app, app) : and(eq(row.app, app), eq(row.wide, 0)),
-					);
 					tx.deleteWhere(captures, (row) => eq(row.app, app));
 					return null;
 				}, ctx),
@@ -459,7 +427,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					if (row.until < now) return { refused: "expired" as const };
 					tx.update(links, { hash }, { used: 1 });
 					const name = row.name === "" ? called : row.name;
-					const made = { id, app: row.app, name, hash: token, pairedAt: now, seenAt: now, wide: 1 as const };
+					const made = { id, app: row.app, name, hash: token, pairedAt: now, seenAt: now };
 					tx.put(devices, made);
 					return made;
 				}, ctx),
@@ -476,13 +444,11 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					const now = epochNow();
 					// Once a minute is enough for "last used".
 					if (now - row.seenAt > 60_000) tx.update(devices, { id: row.id }, { seenAt: now });
-					return device(row);
+					return row;
 				}, ctx),
-			removeDevice: ({ app, device }, ctx) =>
+			removeDevice: ({ device }, ctx) =>
 				self.tx(async (tx) => {
-					const row = await tx.get(devices, { id: device });
-					// One that every app has is unpaired from any of them, for all.
-					if (row !== undefined && (row.app === app || row.wide === 1)) tx.delete(devices, { id: device });
+					tx.delete(devices, { id: device });
 					return null;
 				}, ctx),
 			capture: ({ id }, ctx) =>
