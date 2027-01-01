@@ -13,15 +13,10 @@ it("pairs a device and shows what it sends", async () => {
 	await page.screen.findByText("Set up this app");
 	assert.deepEqual(
 		page.screen.getAllByRole("listitem").map((step) => step.querySelector("strong")!.textContent),
-		[
-			"Tell your Pi where the code is",
-			"Add Quick fix to your website",
-			"Connect your browser",
-			"Report your first bug",
-		],
+		["Tell your Pi where the code is", "Add the tag to your web app", "Connect your browser", "Send your first bug"],
 	);
 	assert.match(page.screen.getByText(/^<script /).textContent!, / data-app="[\w-]{36}" async><\/script>$/);
-	await page.user.type(page.screen.getByRole("textbox", { name: "Code folder" }), "~/code/shop");
+	await page.user.type(page.screen.getByRole("textbox", { name: "Repository folder" }), "~/code/shop");
 	await page.user.click(page.screen.getByRole("button", { name: "Save" }));
 	await page.screen.findByText("~/code/shop");
 	assert.deepEqual(
@@ -29,9 +24,9 @@ it("pairs a device and shows what it sends", async () => {
 		["true", "false", "false", "false"],
 	);
 	// Another device: out of the way until it is asked for.
-	await page.user.click(page.screen.getByRole("button", { name: "Connect a phone or another browser" }));
-	await page.user.type(page.screen.getByRole("textbox", { name: "Website address" }), "shop.example.com");
-	await page.user.type(page.screen.getByRole("textbox", { name: "Name" }), "Phone");
+	await page.user.click(page.screen.getByRole("button", { name: "Pair a device" }));
+	await page.user.type(page.screen.getByRole("textbox", { name: "Web app address" }), "shop.example.com");
+	await page.user.type(page.screen.getByRole("textbox", { name: "Device name" }), "Phone");
 	await page.user.click(page.screen.getByRole("button", { name: "Make a one-time link" }));
 	const { value: link } = await page.screen.findByRole<HTMLInputElement>("textbox", { name: "One-time link" });
 	assert.match(link, /^https:\/\/shop\.example\.com\/#quickfix=/);

@@ -3,11 +3,11 @@
 Send a bug or an improvement from any app you own to your Pi, and get back a checked change.
 
 A bug you send becomes a session in the app's project. Its agent works in a git worktree of its own, on a branch
-`quickfix/…`; when it is done, your check command runs. A pass makes the report Ready, with the branch to look at.
-Nothing is pushed until you press **Ship it**, or chose "Fix and ship" for that kind of report. The agent uses the model
+`quickfix/…`; when it is done, your check command runs. A pass makes the capture Ready, with the branch to look at.
+Nothing is pushed until you press **Ship it**, or chose "Fix and ship" for that kind of capture. The agent uses the model
 you chose in Pi Roam, so what you send and the code it reads go to that model's provider.
 
-![An app's reports: a plan to approve, one needing an answer, and one ready with its branch](./images/captures.png)
+![An app's captures: a plan to approve, one needing an answer, and one ready with its branch](./images/captures.png)
 
 ## Install
 
@@ -31,19 +31,17 @@ To remove it, the same with `remove`. What it stored stays.
 
 Only an owner of the Pi can add or change an app: its commands run as the Pi does.
 
-In **Coding**, open the **…** menu of your project, choose **New…**, then **App**. Its page shows four steps, and marks
-each as you go:
+In **Coding**, open the **…** menu of your app's project, choose **New…**, then **App**. Its page shows four steps, and
+marks each as you go:
 
 ![A new app's page: four numbered steps](./images/setup.png)
 
-1. **Tell your Pi where the code is.** The folder of your website's code, a git repository, on the computer your Pi
-   runs on.
-2. **Add Quick fix to your website.** Copy the line from the page into your website's HTML, on every page. Your visitors
-   see nothing. [More on the tag](#on-your-website).
-3. **Connect your browser.** Open your website with `#quickfix` at the end of its address, press **Connect**, then
+1. **Tell your Pi where the code is.** The repository folder of your app, on the computer your Pi runs on.
+2. **Add the tag to your web app**, on every page. Visitors see nothing. [More on the tag](#in-your-web-app).
+3. **Connect your browser.** Open your web app with `#quickfix` at the end of its address, press **Connect**, then
    **Approve** in Pi Roam. Once is enough for [all your apps](#several-apps).
-4. **Report your first bug.** Press the **Quick fix** button on your website, click what is wrong and say what you
-   expected. It shows up on the app's page, and your Pi starts on a fix.
+4. **Send your first bug.** Press the **Quick fix** button in your web app, click what is wrong and say what you
+   expected. The capture shows up on the app's page, and your Pi starts on a fix.
 
 Two things make the fixes good, both in the app's **Settings**:
 
@@ -53,7 +51,7 @@ Two things make the fixes good, both in the app's **Settings**:
 
 ![An app's settings](./images/settings.png)
 
-## What happens to a report
+## What happens to a capture
 
 Each kind (bug, improvement, note) has one action in the app's settings:
 
@@ -84,7 +82,7 @@ Without you in Pi Roam ("Fix and ship", or a device allowed to ship), a change s
 These bind this plugin's own shipping. An agent with a shell can do whatever your account on that machine can: for
 "Fix and ship", run Pi where the git sign-in can't do more than you'd accept.
 
-## On your website
+## In your web app
 
 1. Add this tag to every page:
 
@@ -105,7 +103,7 @@ These bind this plugin's own shipping. An agent with a shell can do whatever you
    in Pi Roam then shows the tag with its address.
 
 2. Open your app with `#quickfix` at the end of its address and [connect your browser](#connect-a-browser).
-3. To read plans and answers there, set **Connected devices may** to "Also read answers and reply".
+3. To read plans and answers there, set **Paired devices may** to "Also read answers and reply".
 
 Your Pi serves the file, so it always fits your version, and every visitor's browser asks your Pi for it. While the Pi is off,
 your app works as ever, without the sheet. To have the sheet there anyway, holding what you send until the Pi is back, or
@@ -130,7 +128,7 @@ React 19 no longer tells it; there you get the component's name.
 
 ## Several apps
 
-Add an app in Pi Roam for each one you send from: each has its own code folder, commands and reports, and its
+Add an app in Pi Roam for each one you send from: each has its own repository folder, commands and captures, and its
 own tag. `data-app` in the tag is the app's id on your Pi, and says where what you send from that page goes.
 
 You connect a browser once, not once for each app. A connected browser or device is good for every app on your Pi:
@@ -138,8 +136,8 @@ You connect a browser once, not once for each app. A connected browser or device
 - Two apps at one address (two projects you run on `localhost:3000` in turn, or `/shop` and `/admin` of one site)
   share the connection, and each page sends to its own app.
 - A browser keeps its connection for each site, so an app at another address asks once more: one press on **Approve**.
-- A device shows on every app's page. **Disconnect** on any of them ends it for all.
-- What a device may do in an app is that app's **Connected devices may**.
+- A device shows on every app's page. **Unpair** on any of them ends it for all.
+- What a device may do in an app is that app's **Paired devices may**.
 - One tunnel is enough: set the same **Tunnel host name** on each app.
 
 A tag without `data-app` still works: what it sends goes to the app the browser was connected on. An id from another
@@ -148,14 +146,14 @@ Pi, or of an app you deleted, is refused: copy the tag again.
 ## Connect a browser
 
 **The browser you use Pi Roam in.** Open your app with `#quickfix` at the end of its address and press **Connect**. Pi Roam
-opens in a new tab and shows the app, the website and the browser. Press **Approve**: the tab closes and the sheet is ready. If
+opens in a new tab and shows the app, the site and the browser. Press **Approve**: the tab closes and the sheet is ready. If
 Pi Roam asks you to sign in first, the approval comes after it.
 
-![The approval in Pi Roam: the app, the website, the browser and its name](./images/pairing.png)
+![The approval in Pi Roam: the app, the site, the browser and the device's name](./images/pairing.png)
 
-**A phone, or a browser that isn't signed in to Pi Roam.** On the app's page, press **Connect a phone or another browser** and open the link on the
+**A phone, or a browser that isn't signed in to Pi Roam.** On the app's page, press **Pair a device**, then **Make a one-time link**, and open the link on the
 other device, or scan its QR code. It connects that browser at once, one time, within 10 minutes. The link opens at the
-**Website address**, which is kept from the first browser you approve; change it there or in the settings. Another device
+**Web app address**, which is kept from the first browser you approve; change it there or in the settings. Another device
 also has to reach your Pi: while Pi Roam is open at `http://127.0.0.1` and no [tunnel](#reach-it-from-outside) is set, the
 link works only on this computer and has no QR code.
 
@@ -168,15 +166,15 @@ link works only on this computer and has no QR code.
 - Through a [tunnel](#reach-it-from-outside) the approval opens at Pi Roam's own address: the first host name of its
   **Public address**, else `http://127.0.0.1`, which only the computer your Pi runs on can reach. Use a one-time link on
   other devices.
-- A website that is online reaches a Pi at `http://127.0.0.1` only where the browser allows it: Chrome asks to "access other
+- A web app that is online reaches a Pi at `http://127.0.0.1` only where the browser allows it: Chrome asks to "access other
   apps and services on this device", and Safari refuses. With the tag from your Pi, Chrome asks every visitor, and no sheet
   shows until it is allowed. Serve `quickfix.js` from your app or the CDN with `data-pi`, and only a browser that connects
   is asked. A tunnel gives your Pi an https address, and nobody is asked.
 
 ## Send
 
-`curl` and shortcuts send with a token. **Connect a phone or another browser** shows the command that trades the one-time link for one,
-`data.token` in the answer. It is shown once; the Pi keeps only its hash. With no **Website address** you get the command
+`curl` and shortcuts send with a token. **Pair a device** shows the command that trades the one-time link for one,
+`data.token` in the answer. It is shown once; the Pi keeps only its hash. With no **Web app address** you get the command
 alone.
 
 ```sh
@@ -203,7 +201,7 @@ curl -H "Authorization: Bearer $QUICKFIX_TOKEN" -F 'text=SAVE10 is not taken off
 
 A token is good for every app on your Pi: name the one you mean with `app`.
 
-The answer holds the report's `id` in `data`. With the same token:
+The answer holds the capture's `id` in `data`. With the same token:
 
 | Request | |
 | --- | --- |
@@ -211,7 +209,7 @@ The answer holds the report's `id` in `data`. With the same token:
 | `GET …/api/v1/feedback?release=<commit>` | the device's 20 newest in the app `&app=<id>` names, else the one it was connected on; `live`: whether that commit holds the shipped change |
 | `POST …/api/v1/feedback/<id>/reply` | JSON `{ "do": "reply", "text": "…" }`, or `do` as `approve`, `ship` or `confirm` |
 
-What the agent said is in them, and replies are taken, only where **Connected devices may** allows it. What a command printed
+What the agent said is in them, and replies are taken, only where **Paired devices may** allows it. What a command printed
 stays on your Pi.
 
 ## Reach it from outside
@@ -239,20 +237,20 @@ as cloudflared does. Everything else of the Pi stays off the internet.
    field `image` = Converted Image.
 5. **Show Notification** with the result.
 
-Get the token [with `curl`](#send) first. It stands in the shortcut: don't share it. **Disconnect** on the app's page ends it at once.
+Get the token [with `curl`](#send) first. It stands in the shortcut: don't share it. **Unpair** on the app's page ends it at once.
 
 ## Limits
 
 - Repositories and commands are on the device the Pi runs on.
-- Two agents work at once, at most 20 reports start in 24 hours; the rest wait. An app takes 200 a day.
-- A failed check, or a commit your hooks refuse, sends the agent back twice, then the report needs you. So does an
+- Two agents work at once, at most 20 captures start in 24 hours; the rest wait. An app takes 200 a day.
+- A failed check, or a commit your hooks refuse, sends the agent back twice, then the capture needs you. So does an
   agent still at work after two hours.
 - With no check command a change is Ready unchecked, and says so.
 - A fix starts from `origin`'s newer state of its base branch when yours is only behind. With commits of your own that
   `origin` lacks it starts from yours, and ships once you pushed them.
-- The text you send reaches the agent as a description, marked as data. It is still text an agent reads: connect only
+- The text you send reaches the agent as a description, marked as data. It is still text an agent reads: pair only
   devices you trust, and never ship a token inside a public app.
-- Worktrees are in `~/.quickfix`. **Dismiss** and **It works** remove a report's worktree unless it holds uncommitted work, and keep
+- Worktrees are in `~/.quickfix`. **Dismiss** and **It works** remove a capture's worktree unless it holds uncommitted work, and keep
   its branch. **Fix again** makes a new one and leaves the earlier. Deleting the app
   stops its agents and leaves the worktrees.
 

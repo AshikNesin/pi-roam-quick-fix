@@ -1,5 +1,5 @@
-// An app's page. A new app shows how to set it up, step by step, until its first report arrives; from then on its
-// reports, newest first, each with what it needs from you. Below: what is connected, and the line for the website.
+// An app's page. A new app shows how to set it up, step by step, until its first capture arrives; from then on its
+// captures, newest first, each with what it needs from you. Below: what is connected, and the line for the website.
 import { Button, ButtonLink, Chip, CopyButton, Input, Stack, Strong, Text } from "@earendil-works/elanor-react";
 import { type EpochMs, isLoopback } from "@earendil-works/pi-roam/v1";
 import {
@@ -156,8 +156,8 @@ function Setup({ held, tag }: { held: Held; tag: string }) {
 				<Step done={connected} title={t("stepConnect")}>
 					{note(connected ? t("stepConnected", devices.map(({ name }) => name).join(", ")) : t("stepConnectNote"))}
 				</Step>
-				<Step done={false} title={t("stepReport")}>
-					{note(t("stepReportNote"))}
+				<Step done={false} title={t("stepSend")}>
+					{note(t("stepSendNote"))}
 				</Step>
 			</ol>
 		</section>
@@ -367,7 +367,7 @@ function Devices({
 			{edit !== undefined && !adding && (
 				<Stack direction="row">
 					<Button density="compact" hierarchy="secondary" onClick={() => setAdding(true)}>
-						{t("pairOpen")}
+						{t("pair")}
 					</Button>
 				</Stack>
 			)}
@@ -385,7 +385,7 @@ function Devices({
 							label={t("site")}
 							onChange={setTyped}
 							onSubmit={() => void pair()}
-							placeholder="https://yoursite.com"
+							placeholder="https://shop.example.com"
 							value={address}
 						/>
 						<InputRow
@@ -398,7 +398,7 @@ function Devices({
 					</RowList>
 					<Stack direction="row">
 						<Button hierarchy="secondary" pending={action.pending} type="submit">
-							{t("pair")}
+							{t("pairMake")}
 						</Button>
 					</Stack>
 				</form>
