@@ -9,11 +9,25 @@ import { addApp, trade } from "./page.node.ts";
 it("pairs a device and shows what it sends", async () => {
 	const page = await componentPage({ as: "owner" });
 	page.show(await addApp(page.team, page.person), AppView);
-	await page.user.type(await page.screen.findByRole("textbox", { name: "Web app address" }), "shop.example.com");
-	// The tag names this app.
+	// A new app says what to do, in order; the line for the website names this app.
+	await page.screen.findByText("Set up this app");
+	assert.deepEqual(
+		page.screen.getAllByRole("listitem").map((step) => step.querySelector("strong")!.textContent),
+		["Tell your Pi where the code is", "Add the tag to your web app", "Connect your browser", "Send your first bug"],
+	);
 	assert.match(page.screen.getByText(/^<script /).textContent!, / data-app="[\w-]{36}" async><\/script>$/);
-	await page.user.type(page.screen.getByRole("textbox", { name: "Device name" }), "Phone");
+	await page.user.type(page.screen.getByRole("textbox", { name: "Repository folder" }), "~/code/shop");
+	await page.user.click(page.screen.getByRole("button", { name: "Save" }));
+	await page.screen.findByText("~/code/shop");
+	assert.deepEqual(
+		page.screen.getAllByRole("listitem").map((step) => step.dataset.done),
+		["true", "false", "false", "false"],
+	);
+	// Another device: out of the way until it is asked for.
 	await page.user.click(page.screen.getByRole("button", { name: "Pair a device" }));
+	await page.user.type(page.screen.getByRole("textbox", { name: "Web app address" }), "shop.example.com");
+	await page.user.type(page.screen.getByRole("textbox", { name: "Device name" }), "Phone");
+	await page.user.click(page.screen.getByRole("button", { name: "Make a one-time link" }));
 	const { value: link } = await page.screen.findByRole<HTMLInputElement>("textbox", { name: "One-time link" });
 	assert.match(link, /^https:\/\/shop\.example\.com\/#quickfix=/);
 	// The Pi is at a loopback address here, which no phone reaches.
@@ -37,6 +51,8 @@ it("pairs a device and shows what it sends", async () => {
 	});
 	assert.equal(sent.status, 201);
 	await page.screen.findByText("Dark mode please");
+	// Set up: the steps make way for the reports.
+	assert.equal(page.screen.queryByText("Set up this app"), null);
 	await page.user.click(page.screen.getByRole("button", { name: "Dismiss" }));
 	await page.screen.findByRole("button", { name: /dismissed/i });
 });

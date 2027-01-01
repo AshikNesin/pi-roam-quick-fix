@@ -208,8 +208,9 @@ describe("connecting a browser", () => {
 		const context = await fresh();
 		const pages = await signIn(context);
 		await pages.goto(`${pi}/at/w/${w.project}/t/${w.app}`);
-		await pages.getByRole("textbox", { name: "Web app address" }).fill(url);
 		await pages.getByRole("button", { name: "Pair a device" }).click();
+		await pages.getByRole("textbox", { name: "Web app address" }).fill(url);
+		await pages.getByRole("button", { name: "Make a one-time link" }).click();
 		const link = await pages.getByRole("textbox", { name: "One-time link" }).inputValue();
 		assert.ok(link.startsWith(`${url.split("?")[0]}#quickfix=`));
 		const phone = await (await fresh()).newPage();
@@ -231,8 +232,9 @@ it("shows a QR code only where another device reaches the Pi", async () => {
 	const pages = await signIn(context);
 	const make = async () => {
 		await pages.goto(`${pi}/at/w/${w.project}/t/${w.app}`);
-		await pages.getByRole("textbox", { name: "Web app address" }).fill("https://shop.example.com");
 		await pages.getByRole("button", { name: "Pair a device" }).click();
+		await pages.getByRole("textbox", { name: "Web app address" }).fill("https://shop.example.com");
+		await pages.getByRole("button", { name: "Make a one-time link" }).click();
 		await pages.getByRole("textbox", { name: "One-time link" }).waitFor();
 	};
 	const code = pages.getByRole("img", { name: "The link as a QR code" });

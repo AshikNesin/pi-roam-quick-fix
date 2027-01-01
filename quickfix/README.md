@@ -31,14 +31,25 @@ To remove it, the same with `remove`. What it stored stays.
 
 Only an owner of the Pi can add or change an app: its commands run as the Pi does.
 
-1. In **Coding**, open the **…** menu of your app's project, choose **New…**, then **App**.
-2. In its settings, name the **repository folder** and the **check command**. A worktree starts without what git
-   ignores, so set a **setup command** too when the check needs dependencies (`pnpm install`).
+In **Coding**, open the **…** menu of your app's project, choose **New…**, then **App**. Its page shows four steps, and
+marks each as you go:
 
-   ![An app's settings](./images/settings.png)
+![A new app's page: four numbered steps](./images/setup.png)
 
-3. The project's session defaults need a model.
-4. Add the tag to [your web app](#in-your-web-app) and [connect your browser](#connect-a-browser).
+1. **Tell your Pi where the code is.** The repository folder of your app, on the computer your Pi runs on.
+2. **Add the tag to your web app**, on every page. Visitors see nothing. [More on the tag](#in-your-web-app).
+3. **Connect your browser.** Open your web app with `#quickfix` at the end of its address, press **Connect**, then
+   **Approve** in Pi Roam. Once is enough for [all your apps](#several-apps).
+4. **Send your first bug.** Press the **Quick fix** button in your web app, click what is wrong and say what you
+   expected. The capture shows up on the app's page, and your Pi starts on a fix.
+
+Two things make the fixes good, both in the app's **Settings**:
+
+- a **check command**, such as `pnpm test`: a fix is ready only once it passes. A worktree starts without what git
+  ignores, so set a **setup command** too when the check needs dependencies (`pnpm install`).
+- a model in the project's session defaults: the agent uses it.
+
+![An app's settings](./images/settings.png)
 
 ## What happens to a capture
 
@@ -140,7 +151,7 @@ Pi Roam asks you to sign in first, the approval comes after it.
 
 ![The approval in Pi Roam: the app, the site, the browser and the device's name](./images/pairing.png)
 
-**A phone, or a browser that isn't signed in to Pi Roam.** On the app's page, press **Pair a device** and open the link on the
+**A phone, or a browser that isn't signed in to Pi Roam.** On the app's page, press **Pair a device**, then **Make a one-time link**, and open the link on the
 other device, or scan its QR code. It connects that browser at once, one time, within 10 minutes. The link opens at the
 **Web app address**, which is kept from the first browser you approve; change it there or in the settings. Another device
 also has to reach your Pi: while Pi Roam is open at `http://127.0.0.1` and no [tunnel](#reach-it-from-outside) is set, the

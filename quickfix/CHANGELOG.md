@@ -10,8 +10,13 @@
 - With `data-app`, the approval in Pi Roam shows that app and offers no other.
 - `app` as a field for `curl` and shortcuts: the app a capture is for.
 
+- A new app's page shows four steps, and marks each as you go: say where the code is, add the tag to your web app,
+  connect your browser, send your first bug. The repository folder is typed right there.
+
 ### Changed
 
+- **Pair a device** is folded away until you want it: press it, then **Make a one-time link**.
+- The text under the tag is one sentence.
 - A device reads back only the captures of the app it asks for.
 
 A tag without `data-app` sends to the app the browser was connected on. Devices paired before are good for every app

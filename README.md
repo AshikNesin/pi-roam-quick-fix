@@ -38,16 +38,22 @@ pi-roam plugin install git:github.com/AshikNesin/pi-roam-quick-fix
 Or without a terminal, such as with the macOS app: search for **Plugins** in Pi Roam, press **Add plugin** and paste
 `git:github.com/AshikNesin/pi-roam-quick-fix`.
 
-Point your web app at it with one line, on every page:
+## Set up
+
+1. In Pi Roam, open **Coding**, the **…** menu of your app's project, **New…**, then **App**.
+2. Follow the four steps on its page: say where the code is, add the tag to your web app, connect your browser, send
+   your first bug.
+
+![A new app's page: four numbered steps](./quickfix/images/setup.png)
+
+The tag looks like this, with your Pi's address and the app filled in:
 
 ```html
 <script src="http://127.0.0.1:8799/x/io.nesin.quickfix/quickfix.js" data-app="…" async></script>
 ```
 
-That is your Pi on this computer; copy the tag from the app's page in Pi Roam, which fills in your own address and
-`data-app`, the app it is for. With [several apps](./quickfix/README.md#several-apps) on one Pi, each has its own tag,
-and a browser you connected once works for all of them. Visitors see nothing: only a
-browser you connected does. For an app that is online, set up a
+Visitors see nothing: only a browser you connected does. With [several apps](./quickfix/README.md#several-apps) on one
+Pi, each has its own tag, and a browser you connected once works for all of them. For an app that is online, set up a
 [tunnel](./quickfix/README.md#reach-it-from-outside) first, or Chrome asks every visitor for access to their device.
 
 ## Connect your browser
@@ -59,7 +65,7 @@ There is no code to type, and that browser stays connected.
 
 ![The approval in Pi Roam: the app, the site, the browser and the device's name](./quickfix/images/pairing.png)
 
-For a phone, press **Pair a device** on the app's page in Pi Roam and scan the QR code. The link works once, within 10
+For a phone, press **Pair a device** on the app's page in Pi Roam, then **Make a one-time link**, and scan the QR code. The link works once, within 10
 minutes, and the phone has to reach your Pi, such as through the tunnel.
 [More on connecting](./quickfix/README.md#connect-a-browser).
 

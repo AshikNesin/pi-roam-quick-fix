@@ -13,7 +13,7 @@ export const messages = quickfixPlugin.messages({
 		badFolder: "Type the repository's full path, such as ~/code/shop.",
 		badBase: "That isn't a branch name.",
 		movedOn: "This capture has moved on. Look again.",
-		empty: "Nothing sent yet. Pair a device, then send a bug from it.",
+		empty: "Nothing sent yet.",
 		noFolder: "Set the repository folder in Settings before the first fix.",
 		saved: "Saved",
 		queued: "Queued",
@@ -116,9 +116,27 @@ export const messages = quickfixPlugin.messages({
 		mayShip: "Also ship small changes",
 		protect: "Paths only you ship, one a line",
 		sheet: "In your web app",
-		sheetNote:
-			"Add this tag to every page. Visitors see nothing. To connect your browser, open the app with #quickfix at the end of its address. data-app names this app, so what you send from it reaches this app's code. A browser you connected once works for every app on this Pi. To serve the file yourself, download it, change src and add data-pi with this Pi's address.",
+		sheetNote: "Add this tag to every page. Visitors see nothing.",
 		sheetFile: "Download quickfix.js",
+		sheetFileNote: "Only to serve the file yourself: change src and add data-pi with this Pi's address.",
+		pairMake: "Make a one-time link",
+		setupTitle: "Set up this app",
+		setupIntro: "Four steps. Then you send bugs straight from your web app, and your Pi fixes them.",
+		stepFolder: "Tell your Pi where the code is",
+		stepFolderNote: "The repository folder of this app, on the computer your Pi runs on.",
+		stepFolderDone: "Change it in this app's Settings. A check command there, such as pnpm test, tests every fix.",
+		stepTag: "Add the tag to your web app",
+		stepTagNote:
+			"Your web app is the website or app you want fixed. Paste this tag into its HTML, on every page, just before </body>. Visitors see nothing.",
+		stepConnect: "Connect your browser",
+		stepConnectNote:
+			"Open your web app, add #quickfix to the end of its address and press Connect. Then press Approve in Pi Roam. Once is enough for all your apps.",
+		stepConnected: (names: string) =>
+			`Paired: ${names}. A web app at another address than your other apps asks once more.`,
+		stepSend: "Send your first bug",
+		stepSendNote:
+			"In your web app, press the Quick fix button, click what is wrong and say what you expected. The capture shows up here, and your Pi starts on a fix.",
+		stepDone: "Done",
 		save: "Save",
 	},
 });
