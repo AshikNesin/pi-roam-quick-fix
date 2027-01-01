@@ -386,23 +386,19 @@ describe("two apps at one address", () => {
 		);
 	});
 
-	it("connects each by its tag, and sends to it alone", async () => {
+	it("connects once for both, and sends to the one each tag names", async () => {
 		const context = await fresh();
 		await (await signIn(context)).close();
 		const tab = await context.newPage();
 		const before = (await w.captures()).items.length;
-		for (const [app, name] of [
-			[w.app, "Shop web"],
-			[admin, "Shop admin"],
-		] as const) {
-			// Connected to the one, this browser still has to ask for the other. There is nothing to choose.
-			const approval = await ask(tab, tagged(app));
-			await approval.getByText(name, { exact: true }).waitFor();
-			assert.equal(await approval.getByText("Choose").count(), 0);
-			await approval.getByRole("button", { name: "Approve" }).click();
-			await connected(tab);
-		}
-		assert.equal((await stored(tab)).length, 2);
+		// The tag names the app: there is nothing to choose, with two on the Pi.
+		const approval = await ask(tab, tagged(w.app));
+		await approval.getByText("Shop web", { exact: true }).waitFor();
+		assert.equal(await approval.getByText("Choose").count(), 0);
+		await approval.getByText("for every app on this Pi").waitFor();
+		await approval.getByRole("button", { name: "Approve" }).click();
+		await connected(tab);
+		// The other app at this address asks for nothing more.
 		await tab.goto(tagged(admin));
 		await button(tab, "Quick fix").click();
 		await button(tab, "Skip").click();
@@ -414,27 +410,40 @@ describe("two apps at one address", () => {
 			["The users table is empty"],
 		);
 		assert.equal((await w.captures()).items.length, before);
-		// The other app's page shows nothing of it.
+		assert.equal((await stored(tab)).length, 1);
+		// The first app's page shows nothing of it.
 		await tab.goto(`${tagged(w.app)}#quickfix`);
 		await tab.getByRole("dialog").waitFor();
+		await tab.waitForLoadState("networkidle");
 		assert.equal(await tab.getByText("The users table is empty").count(), 0);
 		await context.close();
 	});
 
-	it("keeps what was connected before tags named apps, for its own app only", async () => {
-		const token = await w.pair("Before");
-		const tab = await (await fresh()).newPage();
-		const unnamed = `quickfix ${pi}${quickfixPlugin.route("api/v1/")}`;
+	it("asks a browser that was paired with one app only to connect once more", async () => {
+		const context = await fresh();
+		await (await signIn(context)).close();
+		const tab = await context.newPage();
 		await tab.goto(url);
-		await tab.evaluate(([key, value]) => localStorage.setItem(key!, value!), [unnamed, token]);
-		await tab.goto(tagged(w.app));
-		await button(tab, "Quick fix").waitFor();
-		assert.deepEqual((await stored(tab)).sort(), [unnamed, `${unnamed} ${w.app}`]);
+		const key = `quickfix ${pi}${quickfixPlugin.route("api/v1/")}`;
+		await tab.evaluate(([name, value]) => localStorage.setItem(name!, value!), [key, await w.pair("Before")]);
+		// As the Pi answers a device from before 0.5.0 that names another app.
+		const refusal = { code: "WRONG_APP", message: "This device is paired with one app only. Connect it again." };
+		await tab.route(`${pi}/**/feedback?*`, (route) =>
+			route.fulfill({
+				status: 403,
+				contentType: "application/json",
+				headers: { "access-control-allow-origin": "*" },
+				body: JSON.stringify({ success: false, error: refusal }),
+			}),
+		);
 		await tab.goto(`${tagged(admin)}#quickfix`);
-		await tab.getByText("This browser is connected to another app on this Pi.").waitFor();
-		await button(tab, "Connect").waitFor();
-		assert.deepEqual((await stored(tab)).sort(), [unnamed, `${unnamed} ${w.app}`]);
-		await tab.context().close();
+		await tab.getByText("This browser was connected to one app only.").waitFor();
+		await tab.unroute(`${pi}/**/feedback?*`);
+		const opened = tab.waitForEvent("popup");
+		await button(tab, "Connect").click();
+		await (await opened).getByRole("button", { name: "Approve" }).click();
+		await connected(tab);
+		await context.close();
 	});
 
 	it("approves nothing for an app this Pi doesn't have", async () => {

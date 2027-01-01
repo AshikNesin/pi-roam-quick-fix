@@ -14,15 +14,14 @@
 	const api = new URL("/x/io.nesin.quickfix/api/v1/", pi).href;
 	const release = script.dataset.release ?? "";
 	const pill = script.dataset.button !== "off";
-	/** The app this tag is for, by its id on the Pi; `""`: it names none, and the token alone says which it is. */
+	/** The app this tag is for, by its id on the Pi; `""`: it names none, and the Pi takes the one this browser was connected on. */
 	const app = /^[\w-]{1,64}$/.test(script.dataset.app ?? "") ? script.dataset.app  : "";
 	if (app === "" && script.dataset.app) console.warn("Quick fix: data-app isn't an app's id, and is left out.");
-	/** Where a tag that names no app keeps its token: also what this browser held before the tag named one. */
-	const UNNAMED = `quickfix ${api}`;
-	const TOKEN = app === "" ? UNNAMED : `${UNNAMED} ${app}`;
+	/** One token for the site: it is good for every app of the Pi. */
+	const TOKEN = `quickfix ${api}`;
 	const HASH = "#quickfix";
 	/** This browser's request, also for the tab an approval comes back in. */
-	const ASKED = app === "" ? `quickfix asked ${api}` : `quickfix asked ${api} ${app}`;
+	const ASKED = `quickfix asked ${api}`;
 	/** How long a request waits for its approval. */
 	const ASKED_MS = 10 * 60_000;
 	const STATES                                   = {
@@ -51,8 +50,6 @@
 		["fix", "Fix, I ship"],
 		["ship", "Fix and ship"],
 	];
-	/** The token is the one kept before the tag named its app, until the Pi says it is this app's. */
-	let borrowed = false;
 	let token = stored();
 	/** The Pi's approval reads the app a tag names. */
 	let named = false;
@@ -90,18 +87,13 @@
 	}
 	function stored()         {
 		try {
-			const own = localStorage.getItem(TOKEN) ?? "";
-			if (own !== "" || app === "") return own;
-			const old = localStorage.getItem(UNNAMED) ?? "";
-			borrowed = old !== "";
-			return old;
+			return localStorage.getItem(TOKEN) ?? "";
 		} catch {
 			return "";
 		}
 	}
 	function keep(value        )       {
 		token = value;
-		borrowed = false;
 		try {
 			if (value === "") localStorage.removeItem(TOKEN);
 			else localStorage.setItem(TOKEN, value);
@@ -140,16 +132,7 @@
 		await look();
 	}
 	/** Whether `row` waits for this tag's app: the site's other apps keep theirs in the same place. */
-	function mine(row         )          {
-		if (row.fields.app !== undefined) return row.fields.app === app;
-		// From before tags named their app: it was written for the token of then.
-		if (app === "") return true;
-		try {
-			return token !== "" && localStorage.getItem(UNNAMED) === token;
-		} catch {
-			return false;
-		}
-	}
+	const mine = (row         ) => (row.fields.app ?? app) === app;
 	async function look()                {
 		const rows = await store("readonly", (all) => all.getAll()                         ).catch(() => []);
 		waiting = [...rows, ...memory.values()].filter(mine).sort((a, b) => b.at - a.at);
@@ -164,7 +147,7 @@
 			this.code = code;
 		}
 	}
-	/** The token is another app's. */
+	/** The token is from before 0.5.0, for one app alone, and this tag names another. */
 	const wrongApp = (error         ) => error instanceof Refused && error.code === "WRONG_APP";
 	async function ask   (path        , init              = {})             {
 		let answer          ;
@@ -191,23 +174,16 @@
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify(value),
 	});
-	/** Unpaired on the Pi, or paired with another of its apps: what waits here stays for the next pairing. */
+	/** Unpaired on the Pi, or paired with one of its apps alone: what waits here stays for the next pairing. */
 	function unpaired(error         )       {
 		const gone = error instanceof Refused && error.status === 401;
 		if (!gone && !wrongApp(error)) return;
-		// The other app's token stays where that app finds it; one the Pi no longer knows is nobody's.
-		if (gone && borrowed) {
-			try {
-				localStorage.removeItem(UNNAMED);
-			} catch {
-				// Nothing was kept.
-			}
-		}
+		// The next connection is for every app, the one it had too.
 		keep("");
 		if (view !== "closed") connecting();
 		problem = gone
 			? "This browser isn't paired any more."
-			: "This browser is connected to another app on this Pi. Connect it to this one too.";
+			: "This browser was connected to one app only. Connect it once more, for every app on your Pi.";
 	}
 	let flushing = false;
 	async function flush()                {
@@ -244,8 +220,6 @@
 			const which = app === "" ? "" : `&app=${encodeURIComponent(app)}`;
 			recent = await ask        (`feedback?release=${encodeURIComponent(release)}${which}`);
 			reachable = true;
-			// The Pi took it for this app: from now on it is kept as this app's.
-			if (borrowed) keep(token);
 		} catch (error) {
 			unpaired(error);
 			reachable = !(error instanceof Refused && error.status === 0);
@@ -667,10 +641,7 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 		go("connect");
 		await act(async () => {
 			try {
-				const { token: made } = await ask                   (
-					"connect",
-					json(app === "" ? secret : { ...secret, app }),
-				);
+				const { token: made } = await ask                   ("connect", json(secret));
 				given = undefined;
 				forget();
 				connected(made);

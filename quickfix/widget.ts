@@ -1,8 +1,8 @@
 // The sheet for web apps: a tag loads `quickfix.js` from the Pi, or the same file from the repository's root through a CDN
 // (`npm run sheet` writes it) or from the app itself, which are there while the Pi is not. Point at what is wrong, say it, follow what the agent makes of it.
 // It does nothing for a visitor: only a browser paired with this app (`#quickfix` in the address offers to connect it)
-// draws or records anything. `data-app` names the app on the Pi: what this browser keeps is then kept for that app alone,
-// so two apps at one address (two projects on `localhost:3000`, two paths of one site) never send to each other's code. `sheet` is sent as its own source, so it uses nothing from outside itself.
+// draws or records anything. A browser is connected once, for every app of the Pi; `data-app` names the one this tag is
+// for, so two apps at one address (two projects on `localhost:3000`, two paths of one site) each send to their own code. `sheet` is sent as its own source, so it uses nothing from outside itself.
 import type { Action, CaptureKind, CaptureState, Devices } from "./contract.ts";
 
 function sheet(): void {
@@ -39,15 +39,14 @@ function sheet(): void {
 	const api = new URL("/x/io.nesin.quickfix/api/v1/", pi).href;
 	const release = script.dataset.release ?? "";
 	const pill = script.dataset.button !== "off";
-	/** The app this tag is for, by its id on the Pi; `""`: it names none, and the token alone says which it is. */
+	/** The app this tag is for, by its id on the Pi; `""`: it names none, and the Pi takes the one this browser was connected on. */
 	const app = /^[\w-]{1,64}$/.test(script.dataset.app ?? "") ? script.dataset.app! : "";
 	if (app === "" && script.dataset.app) console.warn("Quick fix: data-app isn't an app's id, and is left out.");
-	/** Where a tag that names no app keeps its token: also what this browser held before the tag named one. */
-	const UNNAMED = `quickfix ${api}`;
-	const TOKEN = app === "" ? UNNAMED : `${UNNAMED} ${app}`;
+	/** One token for the site: it is good for every app of the Pi. */
+	const TOKEN = `quickfix ${api}`;
 	const HASH = "#quickfix";
 	/** This browser's request, also for the tab an approval comes back in. */
-	const ASKED = app === "" ? `quickfix asked ${api}` : `quickfix asked ${api} ${app}`;
+	const ASKED = `quickfix asked ${api}`;
 	/** How long a request waits for its approval. */
 	const ASKED_MS = 10 * 60_000;
 	const STATES: Record<Capture["state"], string> = {
@@ -77,8 +76,6 @@ function sheet(): void {
 		["ship", "Fix and ship"],
 	];
 
-	/** The token is the one kept before the tag named its app, until the Pi says it is this app's. */
-	let borrowed = false;
 	let token = stored();
 	/** The Pi's approval reads the app a tag names. */
 	let named = false;
@@ -118,11 +115,7 @@ function sheet(): void {
 
 	function stored(): string {
 		try {
-			const own = localStorage.getItem(TOKEN) ?? "";
-			if (own !== "" || app === "") return own;
-			const old = localStorage.getItem(UNNAMED) ?? "";
-			borrowed = old !== "";
-			return old;
+			return localStorage.getItem(TOKEN) ?? "";
 		} catch {
 			return "";
 		}
@@ -130,7 +123,6 @@ function sheet(): void {
 
 	function keep(value: string): void {
 		token = value;
-		borrowed = false;
 		try {
 			if (value === "") localStorage.removeItem(TOKEN);
 			else localStorage.setItem(TOKEN, value);
@@ -175,16 +167,7 @@ function sheet(): void {
 	}
 
 	/** Whether `row` waits for this tag's app: the site's other apps keep theirs in the same place. */
-	function mine(row: Waiting): boolean {
-		if (row.fields.app !== undefined) return row.fields.app === app;
-		// From before tags named their app: it was written for the token of then.
-		if (app === "") return true;
-		try {
-			return token !== "" && localStorage.getItem(UNNAMED) === token;
-		} catch {
-			return false;
-		}
-	}
+	const mine = (row: Waiting) => (row.fields.app ?? app) === app;
 
 	async function look(): Promise<void> {
 		const rows = await store("readonly", (all) => all.getAll() as IDBRequest<Waiting[]>).catch(() => []);
@@ -203,7 +186,7 @@ function sheet(): void {
 		}
 	}
 
-	/** The token is another app's. */
+	/** The token is from before 0.5.0, for one app alone, and this tag names another. */
 	const wrongApp = (error: unknown) => error instanceof Refused && error.code === "WRONG_APP";
 
 	async function ask<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -234,23 +217,16 @@ function sheet(): void {
 		body: JSON.stringify(value),
 	});
 
-	/** Unpaired on the Pi, or paired with another of its apps: what waits here stays for the next pairing. */
+	/** Unpaired on the Pi, or paired with one of its apps alone: what waits here stays for the next pairing. */
 	function unpaired(error: unknown): void {
 		const gone = error instanceof Refused && error.status === 401;
 		if (!gone && !wrongApp(error)) return;
-		// The other app's token stays where that app finds it; one the Pi no longer knows is nobody's.
-		if (gone && borrowed) {
-			try {
-				localStorage.removeItem(UNNAMED);
-			} catch {
-				// Nothing was kept.
-			}
-		}
+		// The next connection is for every app, the one it had too.
 		keep("");
 		if (view !== "closed") connecting();
 		problem = gone
 			? "This browser isn't paired any more."
-			: "This browser is connected to another app on this Pi. Connect it to this one too.";
+			: "This browser was connected to one app only. Connect it once more, for every app on your Pi.";
 	}
 
 	let flushing = false;
@@ -289,8 +265,6 @@ function sheet(): void {
 			const which = app === "" ? "" : `&app=${encodeURIComponent(app)}`;
 			recent = await ask<Recent>(`feedback?release=${encodeURIComponent(release)}${which}`);
 			reachable = true;
-			// The Pi took it for this app: from now on it is kept as this app's.
-			if (borrowed) keep(token);
 		} catch (error) {
 			unpaired(error);
 			reachable = !(error instanceof Refused && error.status === 0);
@@ -746,10 +720,7 @@ a{color:light-dark(#296482,#8ccbe6)}`;
 		go("connect");
 		await act(async () => {
 			try {
-				const { token: made } = await ask<{ token: string }>(
-					"connect",
-					json(app === "" ? secret : { ...secret, app }),
-				);
+				const { token: made } = await ask<{ token: string }>("connect", json(secret));
 				given = undefined;
 				forget();
 				connected(made);

@@ -111,8 +111,15 @@ export default defineFacet((host) => {
 						return row.settings;
 					}),
 				devices: () =>
-					self.derive([self.liveQuery(store.devices.ofApp, { app }, { first: 200 })], ([{ rows }]) =>
-						rows.map(({ id, name, pairedAt, seenAt }) => ({ id, name, pairedAt, seenAt })),
+					self.derive(
+						[
+							self.liveQuery(store.devices.ofApp, { app }, { first: 200 }),
+							self.liveQuery(store.devices.wide, {}, { first: 200 }),
+						],
+						([own, wide]) =>
+							[...own.rows, ...wide.rows]
+								.sort((a, b) => a.pairedAt - b.pairedAt)
+								.map(({ id, name, pairedAt, seenAt }) => ({ id, name, pairedAt, seenAt })),
 					),
 				captures: () =>
 					self.derive([self.liveQuery(store.captures.ofApp, { app }, { first: SHOWN })], ([{ rows }]) =>

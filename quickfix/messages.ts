@@ -52,7 +52,8 @@ export const messages = quickfixPlugin.messages({
 		lastUsed: (when: string) => `Last used ${when}`,
 		site: "Web app address",
 		siteNote: "Where one-time links open.",
-		pairNote: "Makes a link that connects the browser you open it in.",
+		pairNote:
+			"Makes a link that connects the browser you open it in. A connected device works for every app on this Pi, and Unpair ends it for all of them.",
 		link: "One-time link",
 		linkNote: (until: string) => `Open it on the other device. It works once, until ${until}.`,
 		linkHere: (until: string) =>
@@ -67,7 +68,7 @@ export const messages = quickfixPlugin.messages({
 		linkOnlyCurl: (until: string) => `Without a web app address it works only here, once, until ${until}:`,
 		connect: "Connect a browser",
 		connectNote:
-			"It may then send bugs and improvements from this site, and agents change the app's code for them. Approve only what you just asked for yourself.",
+			"It may then send bugs and improvements from this site, for every app on this Pi, and agents change their code for them. Approve only what you just asked for yourself.",
 		connectApp: "App",
 		connectPick: "Choose",
 		connectSite: "Site",
@@ -116,7 +117,7 @@ export const messages = quickfixPlugin.messages({
 		protect: "Paths only you ship, one a line",
 		sheet: "In your web app",
 		sheetNote:
-			"Add this tag to every page. Visitors see nothing. To connect your browser, open the app with #quickfix at the end of its address. data-app names this app: with several apps on this Pi, each one's bugs reach its own code. To serve the file yourself, download it, change src and add data-pi with this Pi's address.",
+			"Add this tag to every page. Visitors see nothing. To connect your browser, open the app with #quickfix at the end of its address. data-app names this app, so what you send from it reaches this app's code. A browser you connected once works for every app on this Pi. To serve the file yourself, download it, change src and add data-pi with this Pi's address.",
 		sheetFile: "Download quickfix.js",
 		save: "Save",
 	},

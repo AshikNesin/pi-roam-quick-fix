@@ -1,6 +1,7 @@
 // What senders reach: the in-app sheet's script to download, connecting, sending a capture, asking how it stands, answering its agent.
 // The token names the device and its app; what a device may do is the app's setting, and nothing in a message widens it. The fields and answers are FeedbackBee's, so its SDKs send here.
-// A sender may also name the app it means (a web app's tag does, with `data-app`): a token of another app is then refused, never sent on to the wrong repository.
+// A device is connected once, for every app of the Pi. A sender names the app it means (a web app's tag does, with `data-app`); what names none goes to the app the device was connected on.
+// A device from before 0.5.0 is its own app's alone: naming another with it is refused, never sent on to the wrong repository.
 import { createHash } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -30,7 +31,7 @@ import type { Action, CaptureKind, Context, Settings } from "./contract.ts";
 import { approved, confirmed, replied, shipped } from "./moves.ts";
 import { quickfixPlugin } from "./plugin.ts";
 import type { Place } from "./runner.ts";
-import { type CaptureRow, type DeviceRow, Store } from "./store.ts";
+import { type AppId, type CaptureRow, type DeviceRow, Store } from "./store.ts";
 import { WIDGET } from "./widget.ts";
 
 const MIB = 1024 * 1024;
@@ -99,11 +100,14 @@ const REFUSED = {
 	used: "That link was used already. Make a new one.",
 	expired: "That link is too old. Make a new one.",
 	elsewhere: "That link is for another site.",
-	other: "That link is for another app on this Pi. Make one on this app's page.",
 } as const;
 
-/** The refusal of a token that is another app's: the sheet then asks to be connected to its own. */
+/** The refusal of a token that is one app's alone, for another: the sheet then asks to be connected anew. */
 const WRONG_APP = "WRONG_APP";
+
+/** Whether `device` may not send to the app a request names (`""`: none): one from before 0.5.0 reaches its own alone. */
+export const keptOut = (device: Pick<DeviceRow, "app" | "wide">, named: string): boolean =>
+	named !== "" && named !== device.app && device.wide === 0;
 
 /** An image's extension by its first bytes; what the sender calls it doesn't count. */
 export function imageType(bytes: Uint8Array): "png" | "jpg" | "webp" | undefined {
@@ -240,8 +244,8 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 			if (!limits.has(what)) limits.set(what, limiter(most));
 			limits.get(what)!();
 		};
-		const appOf = async (device: DeviceRow, ctx: Ctx) => {
-			const app = (await store.apps.one.page({ app: device.app }, 1, ctx)).items[0];
+		const appRow = async (id: AppId, ctx: Ctx) => {
+			const app = (await store.apps.one.page({ app: id }, 1, ctx)).items[0];
 			if (app === undefined) throw new Refusal(404, "NOT_FOUND", "This app is gone.");
 			return app;
 		};
@@ -253,11 +257,18 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 			return device;
 		};
 
-		/** `named` is the app the sender means, if it says one: a device of another app sends nothing to this one. */
-		const meant = (device: DeviceRow, named: string): void => {
-			if (named !== "" && named !== device.app) {
-				throw new Refusal(403, WRONG_APP, "This device is paired with another app on this Pi.");
+		/**
+		 * The app a request is for: the one it names, else the one its device was connected on. A device of one app alone
+		 * reaches no other.
+		 */
+		const meant = (device: DeviceRow, named: string, ctx: Ctx) => {
+			if (named !== "" && !APP.test(named)) {
+				throw new Refusal(400, "VALIDATION_ERROR", "app is an app's id, as its page in Pi Roam shows it.");
 			}
+			if (keptOut(device, named)) {
+				throw new Refusal(403, WRONG_APP, "This device is paired with one app only. Connect it again.");
+			}
+			return appRow(named === "" ? device.app : (named as AppId), ctx);
 		};
 
 		/**
@@ -283,16 +294,8 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 		/** Trades a one-time secret for a token: a link's, or a grant with the secret its browser kept. */
 		const connect = async (request: HttpRequest, ctx: Ctx): Promise<HttpResponse> => {
 			// No limit on tries: one would let a stranger keep you from pairing, and 128 bits aren't guessed in ten minutes.
-			const body = (await request.json(4_096)) as {
-				link?: unknown;
-				grant?: unknown;
-				verifier?: unknown;
-				app?: unknown;
-			} | null;
-			const { link, grant, verifier, app } = body ?? {};
-			if (app !== undefined && (typeof app !== "string" || !APP.test(app))) {
-				throw new Refusal(400, "VALIDATION_ERROR", "app is an app's id, as its page in Pi Roam shows it.");
-			}
+			const body = (await request.json(4_096)) as { link?: unknown; grant?: unknown; verifier?: unknown } | null;
+			const { link, grant, verifier } = body ?? {};
 			const secret =
 				typeof grant === "string" ? grant : typeof link === "string" ? link.split(LINK_HASH).pop()! : "";
 			if (secret === "") throw new Refusal(400, "VALIDATION_ERROR", "link is missing.");
@@ -302,7 +305,6 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 					hash: hashToken(secret.trim()),
 					origin: request.headers.get("origin") ?? "",
 					challenge: typeof verifier === "string" ? createHash("sha256").update(verifier).digest("hex") : "",
-					app: app ?? "",
 					called: browserName(request.headers.get("user-agent") ?? ""),
 					device: uuidv7(),
 					token: hashToken(token),
@@ -317,9 +319,8 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 			// Who it is comes before its body: a stranger's images are never read.
 			const device = await deviceOf(request, ctx);
 			limited(device.id, SENDS_A_MINUTE);
-			const app = await appOf(device, ctx);
 			const form = await formOf(request);
-			meant(device, field(form, "app"));
+			const app = await meant(device, field(form, "app"), ctx);
 			const text = field(form, "text");
 			if (text === "" || text.length > TEXT_MAX) {
 				throw new Refusal(400, "VALIDATION_ERROR", `text is 1 to ${TEXT_MAX} characters.`);
@@ -330,7 +331,7 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 			const known = await store.capture({ id }, ctx);
 			if (known !== null) return answer(200, said(known, app.settings));
 			const since = (epochNow() - DAY_MS) as CaptureRow["at"];
-			if ((await store.sentSince({ app: device.app, since }, ctx)) >= A_DAY)
+			if ((await store.sentSince({ app: app.app, since }, ctx)) >= A_DAY)
 				throw new Refusal(429, "RATE_LIMITED", `At most ${A_DAY} captures a day.`);
 			const images = await imagesOf(form);
 			const dir = imagesDir(runtime.value.dataDir, id);
@@ -344,7 +345,7 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 			const { added, row } = await store.add(
 				{
 					id,
-					app: device.app,
+					app: app.app,
 					at: epochNow(),
 					kind,
 					text,
@@ -382,21 +383,25 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 		const status = async (request: HttpRequest, ctx: Ctx): Promise<HttpResponse> => {
 			const device = await deviceOf(request, ctx);
 			const row = await store.capture({ id: request.params.id ?? "" }, ctx);
-			if (row === null || row.app !== device.app) throw new Refusal(404, "NOT_FOUND", "No such capture.");
-			return answer(200, said(row, (await appOf(device, ctx)).settings));
+			// Its own, in whichever app; and, as ever, any of the app it was connected on.
+			if (row === null || (row.deviceId !== device.id && row.app !== device.app)) {
+				throw new Refusal(404, "NOT_FOUND", "No such capture.");
+			}
+			return answer(200, said(row, (await appRow(row.app, ctx)).settings));
 		};
 
 		/** What the sheet draws: what this device may do, and its own newest captures. */
 		const recent = async (request: HttpRequest, ctx: Ctx): Promise<HttpResponse> => {
 			const device = await deviceOf(request, ctx);
 			limited(`${device.id} reads`, READS_A_MINUTE);
-			meant(device, request.query.get("app") ?? "");
-			const { settings } = await appOf(device, ctx);
+			const { app, settings } = await meant(device, request.query.get("app") ?? "", ctx);
 			const asked = request.query.get("release") ?? "";
 			const release = /^[0-9a-f]{7,40}$/i.test(asked) ? asked : undefined;
-			const { items } = await store.captures.ofDevice.page({ device: device.id }, RECENT, ctx);
+			// Of the app that asks alone: a device sends to several.
+			const { items } = await store.captures.ofDevice.page({ device: device.id }, 200, ctx);
+			const here = items.filter((row) => row.app === app).slice(0, RECENT);
 			const captures = await Promise.all(
-				items.map(async (row) => ({
+				here.map(async (row) => ({
 					...said(row, settings),
 					text: row.text,
 					kind: row.kind,
@@ -412,10 +417,11 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 		const reply = async (request: HttpRequest, ctx: Ctx): Promise<HttpResponse> => {
 			const device = await deviceOf(request, ctx);
 			limited(device.id, SENDS_A_MINUTE);
-			const { settings } = await appOf(device, ctx);
 			const body = (await request.json(32_768)) as { do?: unknown; text?: unknown } | null;
 			const row = await store.capture({ id: request.params.id ?? "" }, ctx);
 			if (row === null || row.deviceId !== device.id) throw new Refusal(404, "NOT_FOUND", "No such capture.");
+			// What a device may do is said by the app the capture is in.
+			const { settings } = await appRow(row.app, ctx);
 			const text = typeof body?.text === "string" ? body.text.trim() : "";
 			const what = body?.do;
 			if (what !== "reply" && what !== "approve" && what !== "ship" && what !== "confirm") {

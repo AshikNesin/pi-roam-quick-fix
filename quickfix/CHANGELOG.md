@@ -2,18 +2,22 @@
 
 ### Added
 
-- Several apps on one Pi: the tag on an app's page now carries `data-app`, which names that app. A browser is then
-  connected to each app by itself, so two apps at one address (two projects you run on `localhost:3000`, or two paths
-  of one site) no longer share a connection, and a bug never reaches the other app's code.
+- Several apps on one Pi: the tag on an app's page now carries `data-app`, which names that app. What you send from a
+  page goes to the app its tag names, also when two apps are at one address (two projects you run on `localhost:3000`,
+  or two paths of one site).
+- A browser or device is connected once, for every app on your Pi. It shows on each app's page, and **Unpair** there ends
+  it for all of them. What it may do in an app is that app's **Paired devices may**.
 - With `data-app`, the approval in Pi Roam shows that app and offers no other.
-- `app` as a field for `curl` and shortcuts: what names another app than its token's is refused, not sent on.
+- `app` as a field for `curl` and shortcuts: the app a capture is for.
 
-### Fixed
+### Changed
 
-- A one-time link opened in a web app whose tag names another app is refused there, and still works for its own.
+- A device reads back only the captures of the app it asks for.
 
-A tag without `data-app` works as before. A browser that is paired already stays paired when you add `data-app`: the Pi
-says which app its token is for. For `data-app` to count, both the plugin and `quickfix.js` have to be 0.5.0.
+A tag without `data-app` works as before: what it sends goes to the app the browser was connected on. Devices paired
+before stay paired, with their own app alone; a browser among them asks to connect once more when you open another app,
+and is then good for all. For `data-app` to count, both the plugin and `quickfix.js` have to be 0.5.0. There is no way
+back to 0.4.0 with the same data.
 
 ## [0.4.0]
 

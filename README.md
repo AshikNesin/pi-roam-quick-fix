@@ -45,7 +45,8 @@ Point your web app at it with one line, on every page:
 ```
 
 That is your Pi on this computer; copy the tag from the app's page in Pi Roam, which fills in your own address and
-`data-app`, the app it is for. [Several apps](./quickfix/README.md#several-apps) on one Pi each have their own. Visitors see nothing: only a
+`data-app`, the app it is for. With [several apps](./quickfix/README.md#several-apps) on one Pi, each has its own tag,
+and a browser you connected once works for all of them. Visitors see nothing: only a
 browser you connected does. For an app that is online, set up a
 [tunnel](./quickfix/README.md#reach-it-from-outside) first, or Chrome asks every visitor for access to their device.
 

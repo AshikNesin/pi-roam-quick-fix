@@ -117,20 +117,23 @@ React 19 no longer tells it; there you get the component's name.
 
 ## Several apps
 
-Add an app in Pi Roam for each one you send from: each has its own repository folder, commands, devices and captures,
-and its own tag. `data-app` in the tag is the app's id on your Pi.
+Add an app in Pi Roam for each one you send from: each has its own repository folder, commands and captures, and its
+own tag. `data-app` in the tag is the app's id on your Pi, and says where what you send from that page goes.
 
-- A browser is connected to each app by itself, also when two are at one address: two projects you run on
-  `localhost:3000` in turn, or `/shop` and `/admin` of one site. Each asks once, and what you send from a page goes to
-  the app its tag names.
-- The approval in Pi Roam shows the app the tag names, and no other to choose.
-- A one-time link works in the app whose page made it. Opened where the tag names another app, it is refused and stays
-  good for its own.
+You connect a browser once, not once for each app. A connected browser or device is good for every app on your Pi:
+
+- Two apps at one address (two projects you run on `localhost:3000` in turn, or `/shop` and `/admin` of one site)
+  share the connection, and each page sends to its own app.
+- A browser keeps its connection for each site, so an app at another address asks once more: one press on **Approve**.
+- A device shows on every app's page. **Unpair** on any of them ends it for all.
+- What a device may do in an app is that app's **Paired devices may**.
 - One tunnel is enough: set the same **Tunnel host name** on each app.
 
-A tag without `data-app` still works. The app is then the one you approve: the one at that site, the only one, or the
-one you choose. That holds for the whole site, so two apps at one address need `data-app`. Adding it later keeps your
-browser connected. An id from another Pi, or of an app you deleted, is refused at the approval: copy the tag again.
+A tag without `data-app` still works: what it sends goes to the app the browser was connected on. An id from another
+Pi, or of an app you deleted, is refused: copy the tag again.
+
+Devices paired before 0.5.0 stay with the one app they were paired with. Such a browser asks to connect once more when
+you open another app, and is then good for all.
 
 ## Connect a browser
 
@@ -181,21 +184,21 @@ curl -H "Authorization: Bearer $QUICKFIX_TOKEN" -F 'text=SAVE10 is not taken off
 | Field | |
 | --- | --- |
 | `text` | what is wrong, up to 5,000 characters; required |
-| `app` | the app's id, as `data-app` in its tag: refused when the token is another app's. Without it the token alone decides |
+| `app` | the app's id, as `data-app` in its tag: the app this is for. Without it, the app whose page made the token's link |
 | `kind` | `issue`, `feature_request` or `other`: picks the action from the app's settings |
 | `intent` | `save`, `plan`, `fix` or `ship`: the action for this one, over the settings. `ship` is `fix` unless devices may ship or the kind's action is "Fix and ship" |
 | `image`, `images` | up to 5 PNG, JPEG or WebP of 10 MB each |
 | `url`, `app_version`, `release`, `os_name`, `os_version`, `element`, `diagnostics` | context for the agent |
 | `capture_id` | 8 to 64 of `A-Z a-z 0-9 _ -`, yours: a repeat with the same one is taken once |
 
-A token is for the one app whose page made its link. `"app": "…"` beside `link` refuses a link of another app.
+A token is good for every app on your Pi: name the one you mean with `app`.
 
 The answer holds the capture's `id` in `data`. With the same token:
 
 | Request | |
 | --- | --- |
 | `GET …/api/v1/feedback/<id>` | its state and branch |
-| `GET …/api/v1/feedback?release=<commit>` | the device's 20 newest; `live`: whether that commit holds the shipped change |
+| `GET …/api/v1/feedback?release=<commit>` | the device's 20 newest in the app `&app=<id>` names, else the one it was connected on; `live`: whether that commit holds the shipped change |
 | `POST …/api/v1/feedback/<id>/reply` | JSON `{ "do": "reply", "text": "…" }`, or `do` as `approve`, `ship` or `confirm` |
 
 What the agent said is in them, and replies are taken, only where **Paired devices may** allows it. What a command printed

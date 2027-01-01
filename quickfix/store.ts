@@ -49,7 +49,19 @@ export const AppId = str<AppId>();
 export const AppRow = obj({ app: AppId, workspace: WorkspaceId, owner: PersonId, settings: Settings });
 export type AppRow = Static<typeof AppRow>;
 
-export const DeviceRow = obj({ id: str(), app: AppId, name: str(), hash: str(), pairedAt: EpochMs, seenAt: EpochMs });
+/**
+ * A device. `wide`: it sends to every app of this Pi, and `app` is only the one it was connected on, where what names
+ * no app goes. One from before 0.5.0 is its own app's alone.
+ */
+export const DeviceRow = obj({
+	id: str(),
+	app: AppId,
+	name: str(),
+	hash: str(),
+	pairedAt: EpochMs,
+	seenAt: EpochMs,
+	wide: union([lit(0), lit(1)]),
+});
 export type DeviceRow = Static<typeof DeviceRow>;
 
 /** The step the runner is at, for the states it acts on; `none` for the rest. */
@@ -208,11 +220,19 @@ const Links = evolveTable(LinksV1, (t) =>
 		.add("used", int({ default: 0 }))
 		.index("by_challenge", ["challenge", "hash"]),
 );
-export const Devices = quickfixPlugin.table("devices", {
+export const DevicesV1 = quickfixPlugin.table("devices", {
 	version: 1,
 	columns: { id: str(), app: AppId, name: str(), hash: str(), pairedAt: EpochMs, seenAt: EpochMs },
 	key: ["id"],
 	indexes: { by_app: ["app", "pairedAt"], by_hash: ["hash"] },
+});
+const Devices = evolveTable(DevicesV1, (t) =>
+	t.add("wide", int({ default: 0 })).index("by_wide", ["wide", "pairedAt"]),
+);
+/** A stored device as code reads it. */
+const device = (row: Omit<DeviceRow, "wide"> & { readonly wide: number }): DeviceRow => ({
+	...row,
+	wide: row.wide === 1 ? 1 : 0,
 });
 export const CapturesV1 = quickfixPlugin.table("captures", {
 	version: 1,
@@ -264,7 +284,7 @@ const NewLink = obj({
 	site: str(),
 });
 /** Why a one-time secret isn't taken. */
-const Refused = oneOf("unknown", "used", "expired", "elsewhere", "other");
+const Refused = oneOf("unknown", "used", "expired", "elsewhere");
 /** How long a used or old one is kept, to say which it was. */
 const KEPT_MS = 24 * 60 * 60_000;
 
@@ -274,7 +294,8 @@ export const Store = quickfixPlugin.local("store", {
 	params: {},
 	members: {
 		apps: queries(AppRow, { one: obj({ app: AppId }), all: obj({}) }),
-		devices: queries(DeviceRow, { ofApp: obj({ app: AppId }) }),
+		/** `ofApp`: the ones that are this app's alone. `wide`: the ones every app has. */
+		devices: queries(DeviceRow, { ofApp: obj({ app: AppId }), wide: obj({}) }),
 		captures: queries(CaptureRow, {
 			ofApp: obj({ app: AppId }),
 			ofDevice: obj({ device: str() }),
@@ -288,19 +309,10 @@ export const Store = quickfixPlugin.local("store", {
 		/** Adds a one-time secret; `false` when its browser's request was approved before. */
 		addLink: method(NewLink, union([lit(true), lit(false)])),
 		/**
-		 * Trades a one-time secret for a device, once. `called`: the device's name when the owner gave none. `app`: the
-		 * one the sender's tag names, which the secret has to be for; `""`: it names none.
+		 * Trades a one-time secret for a device of every app, once. `called`: the device's name when the owner gave none.
 		 */
 		redeem: method(
-			obj({
-				hash: str(),
-				origin: str(),
-				challenge: str(),
-				app: str(),
-				called: str(),
-				device: str(),
-				token: str(),
-			}),
+			obj({ hash: str(), origin: str(), challenge: str(), called: str(), device: str(), token: str() }),
 			union([DeviceRow, obj({ refused: Refused })]),
 		),
 		/** The device whose token hashes to `hash`, marked seen. */
@@ -357,11 +369,15 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			),
 			devices: self.queries(
 				devices,
-				{ map: (row) => row, reads: ["id", "app", "name", "hash", "pairedAt", "seenAt"] },
+				{ map: device, reads: ["id", "app", "name", "hash", "pairedAt", "seenAt", "wide"] },
 				{
 					ofApp: ({ app }: { app: AppId }) =>
 						query(Devices)
-							.where((row) => eq(row.app, app))
+							.where((row) => and(eq(row.app, app), eq(row.wide, 0)))
+							.orderBy((row) => row.pairedAt, "asc"),
+					wide: (_all: object) =>
+						query(Devices)
+							.where((row) => eq(row.wide, 1))
 							.orderBy((row) => row.pairedAt, "asc"),
 				},
 			),
@@ -400,7 +416,17 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				self.tx(async (tx) => {
 					tx.delete(apps, { app });
 					tx.deleteWhere(links, (row) => eq(row.app, app));
-					tx.deleteWhere(devices, (row) => eq(row.app, app));
+					// What every app has stays with the others, at one of them; with none left it goes too.
+					const [next] = (await tx.page(apps, query(Apps), 2)).items.filter((row) => row.app !== app);
+					const moved = query(Devices).where((row) => and(eq(row.app, app), eq(row.wide, 1)));
+					if (next !== undefined) {
+						for (const row of (await tx.page(devices, moved, 500)).items) {
+							tx.update(devices, { id: row.id }, { app: next.app });
+						}
+					}
+					tx.deleteWhere(devices, (row) =>
+						next === undefined ? eq(row.app, app) : and(eq(row.app, app), eq(row.wide, 0)),
+					);
 					tx.deleteWhere(captures, (row) => eq(row.app, app));
 					return null;
 				}, ctx),
@@ -420,7 +446,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					if (site !== "") tx.update(apps, { app: row.app }, { settings: { ...app.settings, site } });
 					return true as const;
 				}, ctx),
-			redeem: ({ hash, origin, challenge, app, called, device, token }, ctx) =>
+			redeem: ({ hash, origin, challenge, called, device: id, token }, ctx) =>
 				self.tx(async (tx) => {
 					const row = await tx.get(links, { hash });
 					// A grant without its browser's secret reads as a wrong one, and is still there for that browser.
@@ -428,14 +454,12 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					// A browser always names its site. What names none is no browser, and has no part in an approval.
 					if (origin === "" ? row.challenge !== "" : origin !== row.origin)
 						return { refused: "elsewhere" as const };
-					// Two apps at one site: a secret made for one connects nothing to the other. It stays for its own.
-					if (app !== "" && app !== row.app) return { refused: "other" as const };
 					const now = epochNow();
 					if (row.used === 1) return { refused: "used" as const };
 					if (row.until < now) return { refused: "expired" as const };
 					tx.update(links, { hash }, { used: 1 });
 					const name = row.name === "" ? called : row.name;
-					const made = { id: device, app: row.app, name, hash: token, pairedAt: now, seenAt: now };
+					const made = { id, app: row.app, name, hash: token, pairedAt: now, seenAt: now, wide: 1 as const };
 					tx.put(devices, made);
 					return made;
 				}, ctx),
@@ -452,11 +476,13 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					const now = epochNow();
 					// Once a minute is enough for "last used".
 					if (now - row.seenAt > 60_000) tx.update(devices, { id: row.id }, { seenAt: now });
-					return row;
+					return device(row);
 				}, ctx),
 			removeDevice: ({ app, device }, ctx) =>
 				self.tx(async (tx) => {
-					tx.deleteWhere(devices, (row) => and(eq(row.id, device), eq(row.app, app)));
+					const row = await tx.get(devices, { id: device });
+					// One that every app has is unpaired from any of them, for all.
+					if (row !== undefined && (row.app === app || row.wide === 1)) tx.delete(devices, { id: device });
 					return null;
 				}, ctx),
 			capture: ({ id }, ctx) =>
