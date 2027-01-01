@@ -32,7 +32,7 @@ To remove it, the same with `remove`. What it stored stays.
 Only an owner of the Pi can add or change an app: its commands run as the Pi does.
 
 In **Coding**, open the **…** menu of your app's project, choose **New…**, then **App**. Its page shows four steps, and
-marks each as you go:
+marks the first three as you do them; with your first capture, the captures take their place:
 
 ![A new app's page: four numbered steps](./images/setup.png)
 
