@@ -3,11 +3,11 @@
 Send a bug or an improvement from any app you own to your [Pi](https://pi.dev/roam), and get back a checked change: a
 branch that passes your check command, shipped when you say so.
 
-[![Demo: a browser is connected to Pi Roam with one approval; the total of a cart that ignores its discount code is then picked, fixed on a branch with a test, checked, shipped and confirmed](./docs/demo.webp)](./docs/demo.mp4)
+[![Demo: a project is added to Quick fix and a browser is connected to Pi Roam with one approval; the total of a cart that ignores its discount code is then picked, fixed on a branch with a test, checked, shipped and confirmed](./docs/demo.webp)](./docs/demo.mp4)
 
 The real sheet and the real Pi Roam pages, on a sample shop with a scripted model; waits are cut, and the diff
 is the commit it shipped. Click it for the sharper
-[video](./docs/demo.mp4), with music.
+[video](./docs/demo.mp4), with music. [How it is made](./docs/demo/README.md).
 
 Point at what is wrong in your own web app:
 
