@@ -1,4 +1,5 @@
-// The plugin on the server: its rows, what senders reach, the runner, an app for one person, and the agents' reports.
+// The plugin on the server: its rows, what senders reach, the runner, the Pi's one Quick fix with its projects, and the
+// agents' reports.
 import {
 	allow,
 	type Caller,
@@ -13,15 +14,17 @@ import {
 	invalid,
 	type PersonId,
 	type PiRoamPrincipal,
+	uuidv7,
 } from "@earendil-works/pi-roam/v1";
-import { admitOwner, hashToken, newToken, OwnerAccess, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { admitOwner, hashToken, newToken, OwnerAccess, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { CHALLENGE, Connect, LINK_HASH, LINK_MS, siteAddress, siteOrigin } from "./connect.ts";
-import { AppKind, Reports, type Settings, SHOWN } from "./contract.ts";
+import { AppKind, FIRST_SETTINGS, Reports, type Settings, SHOWN } from "./contract.ts";
 import { dropImages, serveIntake } from "./intake.ts";
 import { messages } from "./messages.ts";
 import { approved, confirmed, replied, shipped } from "./moves.ts";
 import { type Place, serveRunner } from "./runner.ts";
-import { type AppId, type CaptureRow, type Patch, Store, serveStore } from "./store.ts";
+import { type AppId, type AppRow, type CaptureRow, type Patch, Store, serveStore } from "./store.ts";
 
 /** How long an approval works: the page that asked takes it at once. */
 const GRANT_MS = 2 * 60_000;
@@ -32,7 +35,7 @@ async function ownerOf(caller: Caller, ctx: Ctx<PiRoamPrincipal>): Promise<Perso
 		const access = await ctx.get(OwnerAccess, { callerKey: callerKeyOf(caller) });
 		if (access.owner.value) return caller.person;
 	}
-	throw forbidden("quickfix: only an owner of this Pi changes an app", { message: messages.message("ownerOnly") });
+	throw forbidden("quickfix: only an owner of this Pi changes Quick fix", { message: messages.message("ownerOnly") });
 }
 
 const badSite = () =>
@@ -61,8 +64,19 @@ function checked(settings: Settings): Settings {
 	return { ...trimmed, host, site };
 }
 
+/** A project's name as people read it: one from before 0.7.0 goes by its folder until it is named. */
+export const nameOf = ({ name, settings }: Pick<AppRow, "name" | "settings">) =>
+	name !== "" ? name : settings.folder.replace(/\/+$/, "").split("/").pop() || "Project";
+
+/**
+ * What a new project takes from one that is there: how captures are handled and shipped, what devices may do and the
+ * tunnel. Where its code is and how it is checked are its own.
+ */
+const carried = ({ folder, base, setup, check, instructions, site, ...rest }: Settings) => rest;
+
 const shown = (row: CaptureRow) => ({
 	id: row.id,
+	project: row.app,
 	at: row.at,
 	kind: row.kind,
 	text: row.text,
@@ -86,12 +100,18 @@ export default defineFacet((host) => {
 	serveRunner(host, place);
 
 	thingServer(host, AppKind, {
-		implement: ({ thing, caller, self }) => {
-			const app = thing as AppId;
+		// The one Quick fix, whichever thing of the kind it is held through: an app made before 0.7.0 shows the same.
+		implement: ({ caller, self }) => {
 			const store = self.get(Store, {});
+			const projectOf = async (id: string, ctx: Ctx<PiRoamPrincipal>) => {
+				const row = (await store.apps.one.page({ app: id as AppId }, 1, ctx)).items[0];
+				if (row === undefined)
+					throw invalid("args", "quickfix: no such project", { message: messages.message("noProject") });
+				return row;
+			};
 			const captureOf = async (id: string, ctx: Ctx<PiRoamPrincipal>) => {
 				const row = await store.capture({ id }, ctx);
-				if (row === null || row.app !== app) throw invalid("args", "quickfix: no such capture here");
+				if (row === null) throw invalid("args", "quickfix: no such capture here");
 				return row;
 			};
 			const act = async (id: string, what: (row: CaptureRow) => Patch | undefined, ctx: Ctx<PiRoamPrincipal>) => {
@@ -104,27 +124,64 @@ export default defineFacet((host) => {
 				return null;
 			};
 			return {
-				settings: () =>
-					self.derive([self.liveQuery(store.apps.one, { app }, { first: 1 })], ([{ rows }]) => {
-						const [row] = rows;
-						if (row === undefined) throw invalid("args", "quickfix: this app is gone");
-						return row.settings;
-					}),
-				// Every app's: a device is connected to the Pi.
+				projects: () =>
+					self.derive([self.liveQuery(store.apps.all, {}, { first: 200 })], ([{ rows }]) =>
+						rows
+							.map((row) => ({
+								id: row.app,
+								workspace: row.workspace,
+								name: nameOf(row),
+								settings: row.settings,
+							}))
+							.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
+					),
 				devices: () =>
 					self.derive([self.liveQuery(store.devices.all, {}, { first: 200 })], ([{ rows }]) =>
 						rows.map(({ id, name, pairedAt, seenAt }) => ({ id, name, pairedAt, seenAt })),
 					),
 				captures: () =>
-					self.derive([self.liveQuery(store.captures.ofApp, { app }, { first: SHOWN })], ([{ rows }]) =>
-						rows.map(shown),
-					),
-				configure: async (settings, ctx) => {
-					await ownerOf(caller, ctx);
-					return store.configure({ app, settings: checked(settings) }, ctx);
+					self.derive([self.liveQuery(store.captures.all, {}, { first: SHOWN })], ([{ rows }]) => rows.map(shown)),
+				add: async ({ workspace, name }, ctx) => {
+					const owner = await ownerOf(caller, ctx);
+					// The folder the project starts its sessions in, when that is one on a machine: the fixes are made there.
+					const { location } = await nearestDefaults(workspace, ctx).catch(() => {
+						throw invalid("args", "quickfix: no such project in Coding", {
+							message: messages.message("noPlace"),
+						});
+					});
+					const found = location?.kind === "folder" ? String(location.location.folder) : "";
+					const folder = /^(\/|~(\/|$))/.test(found) ? found : "";
+					const [like] = (await store.apps.all.page({}, 1, ctx)).items;
+					const settings = { ...FIRST_SETTINGS, ...(like === undefined ? {} : carried(like.settings)), folder };
+					const app = uuidv7() as AppId;
+					await store.addApp({ app, workspace, owner, name: name.trim() || "Project", settings }, ctx);
+					return { project: app };
 				},
-				pair: async ({ name, site: typed }, ctx) => {
+				remove: async ({ project }, ctx) => {
 					await ownerOf(caller, ctx);
+					const { app } = await projectOf(project, ctx);
+					// Their agents and images first: once the rows are gone nothing names them.
+					let after: string | undefined;
+					do {
+						const page = await store.captures.ofApp.page({ app }, 500, ctx, after === undefined ? {} : { after });
+						await Promise.all(
+							page.items.map(async (row) => {
+								await place.stop(row, ctx);
+								await dropImages(place.dataDir, row.id);
+							}),
+						);
+						after = page.next ?? undefined;
+					} while (after !== undefined);
+					return store.removeApp({ app }, ctx);
+				},
+				configure: async ({ project, name, settings }, ctx) => {
+					await ownerOf(caller, ctx);
+					const { app } = await projectOf(project, ctx);
+					return store.configure({ app, name: name.trim() || "Project", settings: checked(settings) }, ctx);
+				},
+				pair: async ({ project, name, site: typed }, ctx) => {
+					await ownerOf(caller, ctx);
+					const { app } = await projectOf(project, ctx);
 					const site = typed.trim() === "" ? "" : siteAddress(typed);
 					if (site === undefined) throw badSite();
 					// 128 bits: plenty for ten minutes, and a shorter link is a QR code easier to scan.
@@ -196,47 +253,16 @@ export default defineFacet((host) => {
 				},
 			};
 		},
-		making: async ({ thing, workspace, by }, ctx) => {
-			if (by.kind !== "person" || by.person === undefined) {
-				throw forbidden("quickfix: a person adds an app", { message: messages.message("ownerOnly") });
-			}
-			const owner = await ownerOf({ kind: "person", person: by.person }, ctx);
-			await (await ctx.get(Store, {})).addApp({ app: thing as AppId, workspace, owner }, ctx);
-		},
-		deleted: async (thing, ctx) => {
-			const store = await ctx.get(Store, {});
-			const app = thing as AppId;
-			// Their agents and images first: once the rows are gone nothing names them.
-			let after: string | undefined;
-			do {
-				const page = await store.captures.ofApp.page({ app }, 500, ctx, after === undefined ? {} : { after });
-				await Promise.all(
-					page.items.map(async (row) => {
-						await place.stop(row, ctx);
-						await dropImages(place.dataDir, row.id);
-					}),
-				);
-				after = page.next ?? undefined;
-			} while (after !== undefined);
-			await store.removeApp({ app }, ctx);
-		},
 	});
 
 	host.serve(
 		Connect,
 		(_params, _principal, _admitted, self) => {
 			const store = self.get(Store, {});
-			const things = self.get(Things, {});
 			return {
 				apps: async (_all, ctx) => {
 					const { items } = await store.apps.all.page({}, 200, ctx);
-					return Promise.all(
-						items.map(async ({ app, settings }) => ({
-							app,
-							name: (await things.nameOf({ thing: app }, ctx)) ?? "",
-							site: settings.site,
-						})),
-					);
+					return items.map((row) => ({ app: row.app, name: nameOf(row), site: row.settings.site }));
 				},
 				approve: async ({ app: id, name, origin, challenge }, ctx) => {
 					if (siteOrigin(origin) === undefined || !CHALLENGE.test(challenge) || name.trim() === "") {
@@ -245,7 +271,7 @@ export default defineFacet((host) => {
 						});
 					}
 					const app = (await store.apps.one.page({ app: id as AppId }, 1, ctx)).items[0];
-					if (app === undefined) throw invalid("args", "quickfix: this app is gone");
+					if (app === undefined) throw invalid("args", "quickfix: this project is gone");
 					const { site } = app.settings;
 					const grant = newToken();
 					const until = (epochNow() + GRANT_MS) as EpochMs;

@@ -207,7 +207,7 @@ describe("connecting a browser", () => {
 	it("opens a one-time link from Pi Roam on another device, once", async () => {
 		const context = await fresh();
 		const pages = await signIn(context);
-		await pages.goto(`${pi}/at/w/${w.project}/t/${w.app}`);
+		await pages.goto(`${pi}${w.page}`);
 		await pages.getByRole("button", { name: "Pair a device" }).click();
 		await pages.getByRole("textbox", { name: "Web app address" }).fill(url);
 		await pages.getByRole("button", { name: "Make a one-time link" }).click();
@@ -231,7 +231,7 @@ it("shows a QR code only where another device reaches the Pi", async () => {
 	const context = await fresh();
 	const pages = await signIn(context);
 	const make = async () => {
-		await pages.goto(`${pi}/at/w/${w.project}/t/${w.app}`);
+		await pages.goto(`${pi}${w.page}`);
 		await pages.getByRole("button", { name: "Pair a device" }).click();
 		await pages.getByRole("textbox", { name: "Web app address" }).fill("https://shop.example.com");
 		await pages.getByRole("button", { name: "Make a one-time link" }).click();
@@ -380,12 +380,7 @@ describe("two apps at one address", () => {
 	const button = (tab: Page, name: string) => tab.getByRole("button", { name, exact: true });
 	before(async () => {
 		admin = await w.another("Shop admin");
-		await w.holding(
-			(held, ctx) => held.configure({ ...held.settings.value, onIssue: "save" }, ctx),
-			w.owner,
-			w.project,
-			admin,
-		);
+		await w.holding((held, ctx) => held.configure({ ...held.settings.value, onIssue: "save" }, ctx), w.owner, admin);
 	});
 
 	it("connects once for both, and sends to the one each tag names", async () => {
@@ -397,7 +392,7 @@ describe("two apps at one address", () => {
 		const approval = await ask(tab, tagged(w.app));
 		await approval.getByText("Shop web", { exact: true }).waitFor();
 		assert.equal(await approval.getByText("Choose").count(), 0);
-		await approval.getByText("for every app on this Pi").waitFor();
+		await approval.getByText("for every project in Quick fix").waitFor();
 		await approval.getByRole("button", { name: "Approve" }).click();
 		await connected(tab);
 		// The other app at this address asks for nothing more.
@@ -425,7 +420,7 @@ describe("two apps at one address", () => {
 		const context = await fresh();
 		await (await signIn(context)).close();
 		const approval = await ask(await context.newPage(), tagged("01a2d1f1-e84a-7006-ba82-b8b860fb4039"));
-		await approval.getByText("names an app that isn't on this Pi").waitFor();
+		await approval.getByText("names a project that isn't in Quick fix on this Pi").waitFor();
 		assert.equal(await approval.getByRole("button", { name: "Approve" }).count(), 0);
 		await context.close();
 	});

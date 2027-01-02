@@ -4,9 +4,150 @@
 	gap: 16px;
 	box-sizing: border-box;
 	width: 100%;
-	max-width: 760px;
+	max-width: 1280px;
 	margin: 0 auto;
 	padding: 16px;
+	container-type: inline-size;
+}
+.narrow {
+	display: flex;
+	flex-direction: column;
+	gap: 24px;
+	width: 100%;
+	max-width: 760px;
+}
+.bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+}
+.tabs {
+	display: flex;
+	gap: 2px;
+	padding: 2px;
+	border-radius: 8px;
+	background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.tab {
+	padding: 6px 14px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+	opacity: 0.7;
+}
+.tab[aria-selected="true"] {
+	background: var(--color-background, Canvas);
+	box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent);
+	font-weight: 600;
+	opacity: 1;
+}
+.filter {
+	margin-left: auto;
+	padding: 6px 8px;
+	border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+}
+.blank {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 32px 0;
+}
+.board {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 12px;
+	align-items: start;
+}
+.column {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+	padding: 12px;
+	border-radius: 10px;
+	background: color-mix(in srgb, currentColor 5%, transparent);
+}
+.column[data-column="needsYou"] {
+	background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.columnHead {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+}
+.count {
+	opacity: 0.6;
+	font-size: 0.875em;
+	font-variant-numeric: tabular-nums;
+}
+.cards {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.card {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+	padding: 12px;
+	border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+	border-radius: 8px;
+	background: var(--color-background, Canvas);
+}
+.cardText,
+.cardNote {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	line-clamp: 3;
+}
+.cardNote {
+	font-size: 0.9375em;
+	white-space: pre-wrap;
+}
+.card[data-open="true"] .cardText,
+.card[data-open="true"] .cardNote {
+	display: block;
+	overflow: visible;
+	white-space: pre-wrap;
+}
+.done {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-top: 16px;
+	max-width: 760px;
+}
+/* Two across, then one: a column with nothing in it makes way. */
+@container (max-width: 980px) {
+	.board {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+@container (max-width: 620px) {
+	.board {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.column[data-empty="true"] {
+		display: none;
+	}
 }
 .list {
 	display: flex;
@@ -129,4 +270,10 @@
 	overflow: hidden;
 	clip-path: inset(50%);
 	white-space: nowrap;
+}
+
+.project {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing-small, 8px);
 }

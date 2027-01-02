@@ -1,4 +1,4 @@
-/*! Quick fix 0.6.0 | MIT | github.com/AshikNesin/pi-roam-quick-fix | written by `npm run sheet` */
+/*! Quick fix 0.7.0 | MIT | github.com/AshikNesin/pi-roam-quick-fix | written by `npm run sheet` */
 (function sheet()       {
 	/** A capture as the Pi answers it, or one that waits here. */
 	/** A request to be connected: `verifier` never leaves this browser but to the Pi, and only its hash is in the link. */

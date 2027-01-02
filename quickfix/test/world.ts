@@ -1,5 +1,5 @@
-// A real Pi Roam server with this plugin, a git repository to fix, a project with an app, and a scripted model in the
-// agent's place.
+// A real Pi Roam server with this plugin, a git repository to fix, a Coding project added to Quick fix, and a scripted
+// model in the agent's place.
 import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	type IdOf,
 	idOf,
 	type PiRoamPrincipal,
 	type Reference,
@@ -17,7 +18,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
-import { makeThing, makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionDefaultsKind } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	callAnswer,
@@ -31,7 +32,14 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { Connect } from "../connect.ts";
-import { AppKind, type Capture, FIRST_SETTINGS, REPORT_TOOL, type Settings } from "../contract.ts";
+import {
+	AppKind,
+	type Capture,
+	FIRST_SETTINGS,
+	type Project as ProjectOf,
+	REPORT_TOOL,
+	type Settings,
+} from "../contract.ts";
 import { quickfixPlugin } from "../plugin.ts";
 import { type AppId, Store } from "../store.ts";
 
@@ -98,7 +106,7 @@ export async function world(
 		if (options.model !== false) await withTicks(held, "edit")!.setFields({ model }, ctx);
 	});
 	// After the default model: a project copies the defaults it is made under.
-	const { project, app } = await asServer(async (ctx) => {
+	const { project, quickfix } = await asServer(async (ctx) => {
 		const things = await ctx.get(Things, {});
 		const made = await makeWorkspace(
 			things,
@@ -106,37 +114,56 @@ export async function world(
 			{ workspace: pi, name: "Shop", input: { folder: ids.folder(folder) }, by },
 			ctx,
 		);
-		const { thing } = await makeThing(
-			things,
-			AppKind,
-			{ workspace: made.workspace, name: "Shop web", input: {} as never, by },
-			ctx,
-		);
-		return { project: made.workspace, app: thing as AppId };
+		// The Pi's one Quick fix, there since the plugin registered.
+		const one = await ctx.get(OneThing, { kind: AppKind.name });
+		const thing = await until(one.thing, (id) => id !== "", within("Quick fix", ctx));
+		return { project: made.workspace, quickfix: thing as IdOf<typeof AppKind> };
 	});
+	/** Quick fix itself, as `who` holds it. */
+	const whole = async <T>(who: PagePerson, fn: (held: Whole, ctx: Ctx<PiRoamPrincipal>) => Promise<T>) =>
+		as(who, async (ctx) => fn(edits(await ctx.get(AppKind.contract, { workspace: pi, thing: quickfix }))!, ctx));
 
-	/** One more app in the same project. */
-	const another = (name: string) =>
-		asServer(async (ctx) => {
-			const input = { workspace: project, name, input: {} as never, by };
-			return (await makeThing(await ctx.get(Things, {}), AppKind, input, ctx)).thing as AppId;
-		});
+	/** One more project of Quick fix, for the same Coding project: another app of one repository. */
+	const another = async (name: string, workspace: WorkspaceId = project) =>
+		(await whole(owner, (held, ctx) => held.add({ workspace, name }, ctx))).project as AppId;
+	const app = await another("Shop web");
 
 	/** Stops the server and starts it again on the same data. */
 	const restart = async () => {
 		t = await t.restart(context);
 	};
 
-	/** Runs `fn` with the app as `who` holds it. */
+	/** Runs `fn` with Quick fix as `who` holds it, looked at from project `of`: its settings, its captures, its links. */
 	const holding = <T>(
 		fn: (held: Held, ctx: Ctx<PiRoamPrincipal>) => Promise<T>,
 		who: PagePerson = owner,
-		workspace: WorkspaceId = project,
-		thing: AppId = app,
+		of: AppId = app,
 	) =>
-		as(who, async (ctx) => {
-			const held = await ctx.get(AppKind.contract, { workspace, thing });
-			return fn(edits(held)!, ctx);
+		whole(who, (held, ctx) => {
+			const found = () => held.projects.value.find(({ id }) => id === of)!;
+			return fn(
+				{
+					...held,
+					project: {
+						get value() {
+							return found();
+						},
+					},
+					settings: {
+						get value() {
+							return found().settings;
+						},
+					},
+					captures: {
+						get value() {
+							return held.captures.value.filter(({ project }) => project === of);
+						},
+					},
+					configure: (next, at) => held.configure({ project: of, name: found().name, settings: next }, at),
+					pair: (link, at) => held.pair({ project: of, ...link }, at),
+				},
+				ctx,
+			);
 		});
 	await holding((held, ctx) => held.configure({ ...FIRST_SETTINGS, folder, ...settings }, ctx));
 
@@ -241,8 +268,12 @@ export async function world(
 		says,
 		recent,
 		owner,
+		pi,
 		project,
 		app,
+		/** Quick fix's page in Pi Roam. */
+		page: `/at/w/${pi}/t/${quickfix}`,
+		whole,
 		asServer,
 		as,
 		holding,
@@ -256,5 +287,13 @@ export async function world(
 }
 
 const edits = (held: Reference<typeof AppKind.contract>) => withTicks(held, "edit", "read");
-/** The app as an owner holds it. */
-type Held = NonNullable<ReturnType<typeof edits>>;
+/** Quick fix as an owner holds it. */
+type Whole = NonNullable<ReturnType<typeof edits>>;
+/** The same, with one project's settings, captures and links in the place of all of them. */
+type Held = Omit<Whole, "captures" | "configure" | "pair"> & {
+	project: { readonly value: ProjectOf };
+	settings: { readonly value: Settings };
+	captures: { readonly value: readonly Capture[] };
+	configure: (settings: Settings, ctx: Ctx<PiRoamPrincipal>) => Promise<null>;
+	pair: (link: { name: string; site: string }, ctx: Ctx<PiRoamPrincipal>) => Promise<{ link: string; until: number }>;
+};

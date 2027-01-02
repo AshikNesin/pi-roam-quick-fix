@@ -1,6 +1,10 @@
-// The app kind (`io.nesin.quickfix.app`): one of your apps, in the project its fixes are made in. Its settings (the
-// repository, the check command, what each kind of capture does), its paired devices and its captures. People only: its
-// settings name commands the Pi runs, so changing them is an owner's (checked in the methods). Data only.
+// The app kind (`io.nesin.quickfix.app`): the Pi's one Quick fix, seeded when the plugin registers. It holds every
+// project that sends here, each with its settings (the repository, the check command, what each kind of capture does),
+// the paired devices and the captures of all of them. People only: a project's settings name commands the Pi runs, so
+// changing them is an owner's (checked in the methods). Data only.
+//
+// Up to 0.6.0 an app was made in each project. Those are things of this kind still: each shows the same one Quick fix,
+// and what they held are projects here, under the ids their tags name.
 import {
 	admin,
 	arr,
@@ -17,6 +21,7 @@ import {
 	str,
 	union,
 	viewer,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { messages } from "./messages.ts";
 import { quickfixPlugin } from "./plugin.ts";
@@ -60,7 +65,7 @@ export const Devices = oneOf("send", "talk", "ship");
 export type Devices = Static<typeof Devices>;
 
 /**
- * An app's settings. `folder`: its repository on This device. An empty command is not run. `maxLines` and `protect`
+ * A project's settings. `folder`: its repository on This device. An empty command is not run. `maxLines` and `protect`
  * (paths, one a line, as git reads them) bound what ships without you on this Pi. `site`: the web app's address, where
  * one-time links open.
  */
@@ -82,7 +87,7 @@ export const Settings = obj({
 });
 export type Settings = Static<typeof Settings>;
 
-/** What an app starts with: bugs are fixed, improvements planned, notes kept, and nothing ships by itself. */
+/** What a first project starts with: bugs are fixed, improvements planned, notes kept, and nothing ships by itself. */
 export const FIRST_SETTINGS: Settings = {
 	folder: "",
 	base: "",
@@ -105,9 +110,17 @@ export const FIRST_SETTINGS: Settings = {
 export const Device = obj({ id: str(), name: str(), pairedAt: EpochMs, seenAt: EpochMs });
 export type Device = Static<typeof Device>;
 
-/** A capture as the list shows it. */
+/**
+ * A project that sends here: the Coding project its fixes' sessions are made in, and its settings. `id` is what a web
+ * app's tag names with `data-app`.
+ */
+export const Project = obj({ id: str(), workspace: WorkspaceId, name: str(), settings: Settings });
+export type Project = Static<typeof Project>;
+
+/** A capture as the list shows it. `project`: the id of the one it was sent to. */
 export const Capture = obj({
 	id: str(),
+	project: str(),
 	at: EpochMs,
 	kind: CaptureKind,
 	text: str(),
@@ -130,22 +143,33 @@ export type Capture = Static<typeof Capture>;
 /** The most captures the list shows, newest first. */
 export const SHOWN = 100;
 
-/** An app's one view. */
+/** Quick fix's one view. */
 export const AppView = quickfixPlugin.view("app");
 
-/** An app that sends to this Pi. */
+/** The Pi's Quick fix: one, made with the plugin. */
 export const AppKind = quickfixPlugin.thing("app", {
-	version: 3,
-	make: { atLeast: admin, for: "people" },
-	state: { settings: Settings, devices: arr(Device), captures: arr(Capture) },
+	version: 4,
+	seed: { name: "Quick fix", input: {} },
+	state: { projects: arr(Project), devices: arr(Device), captures: arr(Capture) },
 	methods: {
-		/** Replaces the settings. */
-		configure: method(Settings),
+		/**
+		 * Adds a project: fixes for it are made in sessions of `workspace`, in the folder that project starts its sessions
+		 * in. How captures are handled and shipped starts as a project that is there has it.
+		 */
+		add: method(obj({ workspace: WorkspaceId, name: str({ min: 1, max: 200 }) }), obj({ project: str() })),
+		/** Takes a project out: stops its agents and forgets its captures. Its branches and worktrees stay. */
+		remove: method(obj({ project: str() })),
+		/** Replaces a project's name and settings. */
+		configure: method(obj({ project: str(), name: str({ min: 1, max: 200 }), settings: Settings })),
 		/**
 		 * A one-time link that pairs what opens it within ten minutes, in the web app at `site`; with no `site` it is only
-		 * for `curl`. With no `name` the device is named after its browser.
+		 * for `curl`. With no `name` the device is named after its browser. `project`: where what it sends goes when it
+		 * names none.
 		 */
-		pair: method(obj({ name: str({ max: 80 }), site: str({ max: 500 }) }), obj({ link: str(), until: EpochMs })),
+		pair: method(
+			obj({ project: str(), name: str({ max: 80 }), site: str({ max: 500 }) }),
+			obj({ link: str(), until: EpochMs }),
+		),
 		/** Takes a device's token back. */
 		unpair: method(obj({ device: str() })),
 		/** Starts (or starts again) work on a capture. */
@@ -165,13 +189,26 @@ export const AppKind = quickfixPlugin.thing("app", {
 		read: {
 			label: messages.message("tickRead"),
 			for: "people",
-			gives: ["settings", "devices", "captures"],
+			gives: ["projects", "devices", "captures"],
 			atLeast: viewer,
 		},
 		edit: {
 			label: messages.message("tickEdit"),
 			for: "people",
-			gives: ["read", "configure", "pair", "unpair", "fix", "reply", "approve", "ship", "confirm", "dismiss"],
+			gives: [
+				"read",
+				"add",
+				"remove",
+				"configure",
+				"pair",
+				"unpair",
+				"fix",
+				"reply",
+				"approve",
+				"ship",
+				"confirm",
+				"dismiss",
+			],
 			atLeast: admin,
 		},
 	},

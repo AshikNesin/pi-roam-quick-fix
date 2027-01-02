@@ -1,39 +1,42 @@
-// An app's settings: one draft, saved together; a refusal keeps what was typed.
+// A project's settings, in its row on Quick fix's page: one draft, saved together; a refusal keeps what was typed.
 import { Button, Stack, Text, TextArea } from "@earendil-works/elanor-react";
-import {
-	ErrorLine,
-	InputRow,
-	PickRow,
-	RowList,
-	type ThingSettingsProps,
-	useAction,
-	useMessages,
-} from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, InputRow, PickRow, RowList, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
-import type { Action, AppKind, Devices, Settings, ShipBy } from "./contract.ts";
+import type { Held } from "./app-view.tsx";
+import type { Action, Devices, Project, Settings, ShipBy } from "./contract.ts";
 import { messages } from "./messages.ts";
 import styles from "./quickfix.module.css";
 
-export const SETTINGS_READ = ["settings"] as const;
-
-export function AppSettings({ held, readOnly }: ThingSettingsProps<typeof AppKind, typeof SETTINGS_READ>) {
+export function ProjectSettings({ held, project, onRemoved }: { held: Held; project: Project; onRemoved: () => void }) {
 	const { t } = useMessages(messages);
-	const edit = readOnly ? undefined : held.can.edit;
+	const edit = held.can.edit;
 	const action = useAction(held);
 	const [draft, setDraft] = useState<Partial<Settings>>({});
-	const settings = { ...held.data.settings, ...draft };
+	const [named, setNamed] = useState<string>();
+	/** Removing takes a second press: the project's captures go with it. */
+	const [removing, setRemoving] = useState(false);
+	const name = named ?? project.name;
+	const settings = { ...project.settings, ...draft };
 	// As typed: half a number is no number yet.
 	const [lines, setLines] = useState<string>();
 	const maxLines = lines === undefined ? settings.maxLines : Number(lines);
 	const badLines = !(Number.isInteger(maxLines) && maxLines >= 1 && maxLines <= 10_000);
-	const dirty = Object.keys(draft).length > 0 || lines !== undefined;
+	const dirty = Object.keys(draft).length > 0 || lines !== undefined || named !== undefined;
 	const set = (change: Partial<Settings>) => edit !== undefined && setDraft((old) => ({ ...old, ...change }));
 	const save = async () => {
-		if (edit === undefined || !dirty || badLines) return;
-		const result = await action.run((ctx) => edit.configure({ ...settings, maxLines }, ctx));
+		if (edit === undefined || !dirty || badLines || name.trim() === "") return;
+		const result = await action.run((ctx) =>
+			edit.configure({ project: project.id, name: name.trim(), settings: { ...settings, maxLines } }, ctx),
+		);
 		if (result.kind !== "done") return;
 		setDraft({});
 		setLines(undefined);
+		setNamed(undefined);
+	};
+	const remove = async () => {
+		if (edit === undefined) return;
+		const result = await action.run((ctx) => edit.remove({ project: project.id }, ctx));
+		if (result.kind === "done") onRemoved();
 	};
 	const does = [
 		{ value: "save", label: t("doSave") },
@@ -67,6 +70,12 @@ export function AppSettings({ held, readOnly }: ThingSettingsProps<typeof AppKin
 	return (
 		<Stack gap="small">
 			<RowList>
+				<InputRow
+					label={t("projectName")}
+					onChange={(value) => edit !== undefined && setNamed(value.slice(0, 200))}
+					onSubmit={() => void save()}
+					value={name}
+				/>
 				{text("folder", "~/code/shop", t("folderNote"))}
 				{text("base", "main", t("baseNote"))}
 				{text("setup", "pnpm install", t("setupNote"))}
@@ -126,10 +135,36 @@ export function AppSettings({ held, readOnly }: ThingSettingsProps<typeof AppKin
 				value={settings.instructions}
 			/>
 			{edit !== undefined && (
-				<Button disabled={!dirty || badLines} onClick={() => void save()} pending={action.pending}>
-					{t("save")}
-				</Button>
+				<Stack direction="row" gap="small">
+					<Button
+						disabled={!dirty || badLines || name.trim() === ""}
+						onClick={() => void save()}
+						pending={action.pending}
+					>
+						{t("save")}
+					</Button>
+					{removing ? (
+						<>
+							<Button
+								hierarchy="secondary"
+								onClick={() => void remove()}
+								pending={action.pending}
+								semantic="negative"
+							>
+								{t("removeSure")}
+							</Button>
+							<Button hierarchy="tertiary" onClick={() => setRemoving(false)}>
+								{t("keep")}
+							</Button>
+						</>
+					) : (
+						<Button hierarchy="tertiary" onClick={() => setRemoving(true)} semantic="negative">
+							{t("remove")}
+						</Button>
+					)}
+				</Stack>
 			)}
+			{removing && <Text className={styles.muted}>{t("removeNote")}</Text>}
 			<ErrorLine text={action.error} />
 		</Stack>
 	);

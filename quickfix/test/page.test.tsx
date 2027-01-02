@@ -1,28 +1,40 @@
-// The app's page and settings in a real browser, on a real server.
+// Quick fix's page, with a project's settings, in a real browser, on a real server.
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import type { HomeTile } from "@earendil-works/pi-roam/v1/web/home";
+import { waitFor } from "@testing-library/dom";
 import { AppView } from "../contract.ts";
+import { QuickfixTile } from "../home-tile.tsx";
 import { quickfixPlugin } from "../plugin.ts";
-import { addApp, trade } from "./page.node.ts";
+import { quickfix, trade } from "./page.node.ts";
 
-it("pairs a device and shows what it sends", async () => {
+it("adds a project, pairs a device and shows what it sends", async () => {
 	const page = await componentPage({ as: "owner" });
-	page.show(await addApp(page.team, page.person), AppView);
-	// A new app says what to do, in order; the line for the website names this app.
-	await page.screen.findByText("Set up this app");
+	page.show(await quickfix(), AppView);
+	// Nothing to make first: Quick fix is there, and offers the places sessions are made in. Here that is Team alone.
+	await page.screen.findByText(/^Add a project, and send bugs/);
+	await page.user.click(await page.screen.findByRole("button", { name: "Add" }));
+	// A new project says what to do, in order; the line for the website names it.
+	await page.screen.findByRole("region", { name: "Set up Team" });
 	assert.deepEqual(
 		page.screen.getAllByRole("listitem").map((step) => step.querySelector("strong")!.textContent),
-		["Tell your Pi where the code is", "Add the tag to your web app", "Connect your browser", "Send your first bug"],
+		["Add the tag to your web app", "Connect your browser", "Send your first bug"],
 	);
 	assert.match(page.screen.getByText(/^<script /).textContent!, / data-app="[\w-]{36}" async><\/script>$/);
-	await page.user.type(page.screen.getByRole("textbox", { name: "Repository folder" }), "~/code/shop");
+	// Every place of Coding is here now.
+	assert.equal(page.screen.queryByRole("button", { name: "Add" }), null);
+	// Team starts its sessions in no folder, so its project asks for one, in its own settings.
+	page.screen.getByText("Set the repository folder in its Settings before the first fix.");
+	await page.user.click(page.screen.getByRole("button", { name: "Settings of Team" }));
+	await page.user.type(page.screen.getByRole("textbox", { name: /^Repository folder/ }), "~/code/shop");
+	const name = page.screen.getByRole("textbox", { name: "Name" });
+	await page.user.clear(name);
+	await page.user.type(name, "Shop web");
 	await page.user.click(page.screen.getByRole("button", { name: "Save" }));
 	await page.screen.findByText("~/code/shop");
-	assert.deepEqual(
-		page.screen.getAllByRole("listitem").map((step) => step.dataset.done),
-		["true", "false", "false", "false"],
-	);
+	await page.user.click(await page.screen.findByRole("button", { name: "Tag of Shop web" }));
+	await page.screen.findByRole("region", { name: "Set up Shop web" });
 	// Another device: out of the way until it is asked for.
 	await page.user.click(page.screen.getByRole("button", { name: "Pair a device" }));
 	await page.user.type(page.screen.getByRole("textbox", { name: "Web app address" }), "shop.example.com");
@@ -50,9 +62,34 @@ it("pairs a device and shows what it sends", async () => {
 		body,
 	});
 	assert.equal(sent.status, 201);
+	// Set up: the steps make way, and nobody is taken out of the page they are on.
+	await waitFor(() => assert.equal(page.screen.queryByRole("region", { name: "Set up Shop web" }), null));
+	// The board: an improvement is planned first, so it is with what is in progress, or already needs you.
+	await page.user.click(page.screen.getByRole("tab", { name: "Captures" }));
 	await page.screen.findByText("Dark mode please");
-	// Set up: the steps make way for the reports.
-	assert.equal(page.screen.queryByText("Set up this app"), null);
+	assert.deepEqual(
+		page.screen.getAllByRole("region").map((column) => column.getAttribute("aria-label")),
+		["Needs you", "In progress", "Shipped: check it", "Saved for later"],
+	);
+	// The settings are not on the board.
+	assert.equal(page.screen.queryByRole("button", { name: "Settings of Shop web" }), null);
+	// What a capture seldom needs is behind More.
+	assert.equal(page.screen.queryByRole("button", { name: "Dismiss" }), null);
+	await page.user.click(page.screen.getByRole("button", { name: "More about: Dark mode please" }));
 	await page.user.click(page.screen.getByRole("button", { name: "Dismiss" }));
 	await page.screen.findByRole("button", { name: /dismissed/i });
+});
+
+it("tells Home its tile, which opens Quick fix", async () => {
+	const page = await componentPage({ as: "owner" });
+	const thing = await quickfix();
+	const told: (HomeTile | null)[] = [];
+	page.render(
+		<div data-tile-part="">
+			<QuickfixTile onTile={(tile) => told.push(tile)} />
+		</div>,
+	);
+	await waitFor(() => assert.equal(told.at(-1)?.title, "Quick fix"));
+	assert.ok(told.at(-1)!.path.includes(thing), told.at(-1)!.path);
+	assert.equal(document.querySelector("[data-tile-part]")?.childElementCount, 0);
 });

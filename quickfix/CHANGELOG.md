@@ -1,3 +1,27 @@
+## [0.7.0]
+
+### Changed
+
+- One Quick fix for the whole Pi, in place of an app made in each project. It comes with the plugin: there is nothing to
+  make. Open it from its tile on Home, or in Pi's things.
+- A project is added with one pick from your projects in Coding. Its repository folder is the folder that project
+  starts its sessions in, and how captures are handled and shipped, what devices may do and the tunnel start as another
+  project of yours has them. Each project keeps its own settings: open **Settings** in its row.
+- The page opens on a board of every project's captures, by what each waits for: **Needs you**, **In progress**,
+  **Shipped: check it** and **Saved for later**. A card shows the one thing to do next; its branch, where it came from,
+  **Fix again** and **Dismiss** are behind **More**. The project filter narrows the board to one project.
+- Projects, their settings and the devices are on their own **Projects** tab, out of the way of the captures.
+- **Remove project** in a project's settings takes it out with its captures. Branches, worktrees and the project in
+  Coding stay.
+
+### Updating
+
+- Your apps are projects of Quick fix now, with their settings, captures and ids: the tags in your web apps work as they
+  are, and so do paired devices.
+- The apps you made in your projects are still there, and each opens the same one Quick fix. Delete them when you
+  like: that removes nothing of Quick fix.
+- **New… → App** is gone from a project's menu.
+
 ## [0.6.0]
 
 ### Added

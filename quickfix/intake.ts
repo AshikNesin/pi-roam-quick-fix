@@ -238,7 +238,7 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 		};
 		const appRow = async (id: AppId, ctx: Ctx) => {
 			const app = (await store.apps.one.page({ app: id }, 1, ctx)).items[0];
-			if (app === undefined) throw new Refusal(404, "NOT_FOUND", "This app is gone.");
+			if (app === undefined) throw new Refusal(404, "NOT_FOUND", "This project is gone.");
 			return app;
 		};
 
@@ -252,7 +252,7 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 		/** The app a request is for: the one it names, else the one its device was connected on. */
 		const meant = (device: DeviceRow, named: string, ctx: Ctx) => {
 			if (named !== "" && !APP.test(named)) {
-				throw new Refusal(400, "VALIDATION_ERROR", "app is an app's id, as its page in Pi Roam shows it.");
+				throw new Refusal(400, "VALIDATION_ERROR", "app is a project's id, as its tag in Quick fix shows it.");
 			}
 			return appRow(named === "" ? device.app : (named as AppId), ctx);
 		};
@@ -413,7 +413,7 @@ export function serveIntake(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 				throw new Refusal(400, "VALIDATION_ERROR", `text is 1 to ${TEXT_MAX} characters.`);
 			}
 			if (settings.devices === "send" || (what === "ship" && settings.devices !== "ship")) {
-				throw new Refusal(403, "FORBIDDEN", "This app's settings leave that to Pi Roam.");
+				throw new Refusal(403, "FORBIDDEN", "This project's settings leave that to Pi Roam.");
 			}
 			const set = {
 				reply: () => replied(row, text),
