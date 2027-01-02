@@ -8,7 +8,7 @@ project. Its agent works in a git worktree of its own, on a branch
 Nothing is pushed until you press **Ship it**, or chose "Fix and ship" for that kind of capture. The agent uses the model
 you chose in Pi Roam, so what you send and the code it reads go to that model's provider.
 
-![Quick fix: the captures of two projects in one list, the projects, and the devices](./images/captures.png)
+![Quick fix: the captures of two projects on one board, by what each waits for](./images/captures.png)
 
 ## Install
 
@@ -47,7 +47,7 @@ them; with its first capture, they make way:
 
 Two things make the fixes good:
 
-- a **check command**, such as `pnpm test`, in the project's **Settings** in its row: a fix is ready only once it
+- a **check command**, such as `pnpm test`, in the project's **Settings**, in its row on the **Projects** tab: a fix is ready only once it
   passes. A worktree starts without what git ignores, so set a **setup command** too when the check needs dependencies
   (`pnpm install`).
 - a model in the Coding project's session defaults: the agent uses it.
@@ -136,7 +136,11 @@ React 19 no longer tells it; there you get the component's name.
 
 Add each project you send from to Quick fix: each has its own repository folder, commands and settings, and its own
 tag. `data-app` in the tag is the project's id in Quick fix, and says where what you send from that page goes. Their
-captures are one list, each with its project's name; **Show** narrows it to one.
+captures are on one board, each with its project's name; the project filter above it narrows the board to one.
+
+The board has a column for what waits for you (a plan to approve, a question, a fix ready to ship, a failure), one
+for what an agent is at, one for what shipped and wants a look, and one for what you saved. Each card shows the one
+thing to do next; **More** has the rest, with **Dismiss**.
 
 A new project starts with the choices of one you have: what each kind of capture does, how it ships, what devices may
 do and the tunnel. Its check command and its instructions are its own.

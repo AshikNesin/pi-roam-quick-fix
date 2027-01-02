@@ -15,7 +15,7 @@ Point at what is wrong in your own web app:
 
 Then follow, answer and ship it there or in Pi Roam:
 
-![Quick fix in Pi Roam: the captures of two projects in one list, the projects, and the devices](./quickfix/images/captures.png)
+![Quick fix in Pi Roam: the captures of two projects on one board, by what each waits for](./quickfix/images/captures.png)
 
 The same list on a phone:
 

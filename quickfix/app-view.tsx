@@ -48,70 +48,150 @@ const originOf = (host: string) => (host === "" ? window.location.origin : `http
 const tagOf = ({ id, settings }: Project) =>
 	`<script src="${originOf(settings.host)}${quickfixPlugin.route("quickfix.js")}" data-app="${id}" async></script>`;
 
+/** Where a capture stands for the person: the columns of the board, in the order they are read. */
+const COLUMNS = [
+	{ id: "needsYou", states: ["plan", "needs_you", "ready", "failed"] },
+	{ id: "inProgress", states: ["queued", "working", "shipping"] },
+	{ id: "toCheck", states: ["shipped"] },
+	{ id: "later", states: ["saved"] },
+] as const satisfies readonly { id: string; states: readonly CaptureState[] }[];
+
+type Tab = "captures" | "projects";
+
 export function AppScreen({ held }: Props) {
 	const { projects, captures, devices } = held.data;
 	const { t } = useMessages(messages);
+	const edit = held.can.edit;
+	// What is there to do decides where the page opens: the board, or the way to a first capture. It stays where it
+	// was opened: a capture that arrives takes nobody out of a form.
+	const [tab, setTab] = useState<Tab>(() => (edit !== undefined && captures.length === 0 ? "projects" : "captures"));
 	const [all, setAll] = useState(false);
 	/** The one project whose captures show; `""`: every project's. */
 	const [only, setOnly] = useState("");
-	const edit = held.can.edit;
 	const names = new Map(projects.map(({ id, name }) => [id, name]));
-	const theirs = captures.filter(({ project }) => only === "" || !names.has(only) || project === only);
-	const open = theirs.filter(({ state }) => state !== "dismissed" && state !== "confirmed");
-	const done = theirs.length - open.length;
-	const rows = all ? theirs : open;
 	const several = projects.length > 1;
+	const theirs = captures.filter(({ project }) => only === "" || !names.has(only) || project === only);
+	const done = theirs.filter(({ state }) => state === "dismissed" || state === "confirmed");
+	const waiting = captures.filter(({ state }) => (COLUMNS[0].states as readonly string[]).includes(state)).length;
+	const card = (capture: Capture) => (
+		<CaptureCard
+			capture={capture}
+			held={held}
+			key={capture.id}
+			project={several ? (names.get(capture.project) ?? "") : ""}
+		/>
+	);
 	return (
 		<div className={styles.page}>
-			{projects.length === 0 && (
-				<Text className={styles.muted}>{t(edit === undefined ? "empty" : "noProjects")}</Text>
-			)}
-			{several && captures.length > 0 && (
-				<RowList>
-					<PickRow
-						label={t("show")}
-						onPick={setOnly}
-						options={[
-							{ value: "", label: t("everyProject") },
-							...projects.map(({ id, name }) => ({ value: id, label: name })),
-						]}
-						presentation="dropdown"
+			<div className={styles.bar}>
+				<div className={styles.tabs} role="tablist">
+					{(["captures", "projects"] as const).map((one) => (
+						<button
+							aria-selected={tab === one}
+							className={styles.tab}
+							key={one}
+							onClick={() => setTab(one)}
+							role="tab"
+							type="button"
+						>
+							{t(one === "captures" ? "view" : "projects")}
+						</button>
+					))}
+				</div>
+				{waiting > 0 && (
+					<Chip.Root density="compact" semantic="warning">
+						<Chip.Label>{t("waiting", waiting)}</Chip.Label>
+					</Chip.Root>
+				)}
+				{tab === "captures" && several && captures.length > 0 && (
+					<select
+						aria-label={t("show")}
+						className={styles.filter}
+						onChange={(event) => setOnly(event.currentTarget.value)}
 						value={names.has(only) ? only : ""}
-					/>
-				</RowList>
+					>
+						<option value="">{t("everyProject")}</option>
+						{projects.map(({ id, name }) => (
+							<option key={id} value={id}>
+								{name}
+							</option>
+						))}
+					</select>
+				)}
+			</div>
+			{tab === "captures" && (
+				<div role="tabpanel">
+					{captures.length === 0 ? (
+						<div className={styles.blank}>
+							<Text className={styles.muted}>{t(projects.length === 0 ? "noProjects" : "empty")}</Text>
+							{edit !== undefined && (
+								<Stack direction="row">
+									<Button hierarchy="secondary" onClick={() => setTab("projects")}>
+										{t(projects.length === 0 ? "addProject" : "setUp")}
+									</Button>
+								</Stack>
+							)}
+						</div>
+					) : (
+						<>
+							<div className={styles.board}>
+								{COLUMNS.map(({ id, states }) => {
+									const rows = theirs.filter(({ state }) => (states as readonly string[]).includes(state));
+									return (
+										<section
+											aria-label={t(id)}
+											className={styles.column}
+											data-column={id}
+											data-empty={rows.length === 0}
+											key={id}
+										>
+											<div className={styles.columnHead}>
+												<Strong>{t(id)}</Strong>
+												<span className={styles.count}>{rows.length}</span>
+											</div>
+											{rows.length === 0 ? (
+												<Text className={styles.muted}>{t(`${id}None`)}</Text>
+											) : (
+												<ul className={styles.cards}>{rows.map(card)}</ul>
+											)}
+										</section>
+									);
+								})}
+							</div>
+							{done.length > 0 && (
+								<div className={styles.done}>
+									<Stack direction="row">
+										<Button density="compact" hierarchy="tertiary" onClick={() => setAll(!all)}>
+											{all ? t("hideDone") : t("showDone", done.length)}
+										</Button>
+									</Stack>
+									{all && <ul className={styles.cards}>{done.map(card)}</ul>}
+								</div>
+							)}
+						</>
+					)}
+				</div>
 			)}
-			{projects.length > 0 && captures.length === 0 && edit === undefined && (
-				<Text className={styles.muted}>{t("empty")}</Text>
+			{tab === "projects" && (
+				<div className={styles.narrow} role="tabpanel">
+					<section className={styles.devices}>
+						{projects.length === 0 && (
+							<Text className={styles.muted}>{t(edit === undefined ? "empty" : "noProjects")}</Text>
+						)}
+						{projects.map((project) => (
+							<ProjectRow
+								connected={devices.map(({ name }) => name)}
+								fresh={captures.every((capture) => capture.project !== project.id)}
+								held={held}
+								key={project.id}
+								project={project}
+							/>
+						))}
+						{edit !== undefined && <AddProject added={projects.map(({ workspace }) => workspace)} held={held} />}
+					</section>
+					{projects.length > 0 && <Devices devices={devices} held={held} projects={projects} />}
+				</div>
 			)}
-			<ul className={styles.list}>
-				{rows.map((capture) => (
-					<CaptureRow
-						capture={capture}
-						held={held}
-						key={capture.id}
-						project={several ? (names.get(capture.project) ?? "") : ""}
-					/>
-				))}
-			</ul>
-			{done > 0 && (
-				<Button density="compact" hierarchy="tertiary" onClick={() => setAll(!all)}>
-					{all ? t("hideDone") : t("showDone", done)}
-				</Button>
-			)}
-			<section className={styles.devices}>
-				<Strong>{t("projects")}</Strong>
-				{projects.map((project) => (
-					<ProjectRow
-						connected={devices.map(({ name }) => name)}
-						fresh={captures.every((capture) => capture.project !== project.id)}
-						held={held}
-						key={project.id}
-						project={project}
-					/>
-				))}
-				{edit !== undefined && <AddProject added={projects.map(({ workspace }) => workspace)} held={held} />}
-			</section>
-			{projects.length > 0 && <Devices devices={devices} held={held} projects={projects} />}
 		</div>
 	);
 }
@@ -281,7 +361,11 @@ function Setup({ connected, project }: { connected: readonly string[]; project: 
 	);
 }
 
-function CaptureRow({ capture, held, project }: { capture: Capture; held: Held; project: string }) {
+/**
+ * A capture on the board: what was sent, what the agent said, and the one thing it waits for. The rest (where it came
+ * from, its branch, starting over, closing it) is behind More.
+ */
+function CaptureCard({ capture, held, project }: { capture: Capture; held: Held; project: string }) {
 	const { t } = useMessages(messages);
 	const href = useLinkHref();
 	const action = useAction(held);
@@ -291,6 +375,7 @@ function CaptureRow({ capture, held, project }: { capture: Capture; held: Held; 
 	const still = state !== "queued" && state !== "working" && state !== "shipping";
 	const answers = session !== null && ["plan", "needs_you", "ready", "shipped"].includes(state);
 	const asks = state === "plan" || state === "needs_you";
+	const [more, setMore] = useState(false);
 	const [replying, setReplying] = useState(false);
 	const [text, setText] = useState("");
 	const reply = async () => {
@@ -300,6 +385,7 @@ function CaptureRow({ capture, held, project }: { capture: Capture; held: Held; 
 		setText("");
 		setReplying(false);
 	};
+	const again = state === "saved" || capture.branch === "" ? t("fix") : t("fixAgain");
 	/** The one thing this state waits for. */
 	const next =
 		edit === undefined
@@ -310,33 +396,27 @@ function CaptureRow({ capture, held, project }: { capture: Capture; held: Held; 
 					? { label: t("ship"), run: edit.ship }
 					: state === "shipped"
 						? { label: t("confirm"), run: edit.confirm }
-						: undefined;
-	const facts = [
-		project,
-		t(capture.kind),
-		when(capture.at),
+						: state === "saved" || state === "failed"
+							? { label: again, run: edit.fix }
+							: undefined;
+	const starts = state === "saved" || state === "failed";
+	const facts = [project, t(capture.kind), when(capture.at)].filter((fact) => fact !== "");
+	const details = [
 		capture.device,
 		capture.version,
 		capture.images > 0 ? t("images", capture.images) : "",
 		capture.size,
 	].filter((fact) => fact !== "");
 	return (
-		<li className={styles.capture} data-capture={state}>
-			<Stack align="start" direction="row" gap="small">
-				<Text className={styles.text}>{capture.text}</Text>
+		<li className={styles.card} data-capture={state} data-open={more}>
+			<Text className={styles.cardText}>{capture.text}</Text>
+			<Stack align="center" direction="row" gap="xSmall" wrap="wrap">
 				<Chip.Root density="compact" semantic={TONE[state]}>
 					<Chip.Label>{t(state)}</Chip.Label>
 				</Chip.Root>
+				<Text className={styles.muted}>{facts.join(" · ")}</Text>
 			</Stack>
-			<Text className={styles.muted}>{facts.join(" · ")}</Text>
-			{capture.url !== "" && <Text className={styles.muted}>{capture.url}</Text>}
-			{capture.note !== "" && <Text className={styles.note}>{capture.note}</Text>}
-			{capture.branch !== "" && (
-				<Stack align="center" direction="row" gap="xSmall">
-					<code className={styles.branch}>{capture.branch}</code>
-					<CopyButton density="compact" value={capture.branch} />
-				</Stack>
-			)}
+			{capture.note !== "" && <Text className={styles.cardNote}>{capture.note}</Text>}
 			{edit !== undefined && answers && (asks || replying) && (
 				<form
 					className={styles.pair}
@@ -357,7 +437,19 @@ function CaptureRow({ capture, held, project }: { capture: Capture; held: Held; 
 					</Button>
 				</form>
 			)}
-			<Stack direction="row" gap="small" wrap="wrap">
+			{more && (
+				<div className={styles.link}>
+					{details.length > 0 && <Text className={styles.muted}>{details.join(" · ")}</Text>}
+					{capture.url !== "" && <Text className={styles.muted}>{capture.url}</Text>}
+					{capture.branch !== "" && (
+						<Stack align="center" direction="row" gap="xSmall">
+							<code className={styles.branch}>{capture.branch}</code>
+							<CopyButton density="compact" value={capture.branch} />
+						</Stack>
+					)}
+				</div>
+			)}
+			<Stack align="center" direction="row" gap="small" wrap="wrap">
 				{next !== undefined && (
 					<Button
 						density="compact"
@@ -372,27 +464,27 @@ function CaptureRow({ capture, held, project }: { capture: Capture; held: Held; 
 						{t("pullRequest")}
 					</ButtonLink>
 				)}
-				{edit !== undefined && answers && !asks && !replying && (
-					<Button density="compact" hierarchy="tertiary" onClick={() => setReplying(true)}>
-						{t("reply")}
-					</Button>
-				)}
 				{session !== null && (
 					<ButtonLink density="compact" hierarchy="secondary" href={href(`/at/w/${session}`)}>
 						{t("openSession")}
 					</ButtonLink>
 				)}
-				{edit !== undefined && still && (
+				{more && edit !== undefined && answers && !asks && !replying && (
+					<Button density="compact" hierarchy="tertiary" onClick={() => setReplying(true)}>
+						{t("reply")}
+					</Button>
+				)}
+				{more && edit !== undefined && still && !starts && (
 					<Button
 						density="compact"
-						hierarchy={state === "saved" ? "secondary" : "tertiary"}
+						hierarchy="tertiary"
 						onClick={() => action.run((ctx) => edit.fix({ capture: id }, ctx))}
 						pending={action.pending}
 					>
-						{state === "saved" || capture.branch === "" ? t("fix") : t("fixAgain")}
+						{again}
 					</Button>
 				)}
-				{edit !== undefined && state !== "dismissed" && state !== "confirmed" && (
+				{more && edit !== undefined && state !== "dismissed" && state !== "confirmed" && (
 					<Button
 						density="compact"
 						hierarchy="tertiary"
@@ -402,6 +494,15 @@ function CaptureRow({ capture, held, project }: { capture: Capture; held: Held; 
 						{t("dismiss")}
 					</Button>
 				)}
+				<Button
+					aria-expanded={more}
+					aria-label={t(more ? "lessOf" : "moreOf", capture.text.slice(0, 60))}
+					density="compact"
+					hierarchy="tertiary"
+					onClick={() => setMore(!more)}
+				>
+					{t(more ? "less" : "more")}
+				</Button>
 			</Stack>
 			<ErrorLine text={action.error} />
 		</li>

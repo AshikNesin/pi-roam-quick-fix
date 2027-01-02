@@ -62,9 +62,20 @@ it("adds a project, pairs a device and shows what it sends", async () => {
 		body,
 	});
 	assert.equal(sent.status, 201);
+	// Set up: the steps make way, and nobody is taken out of the page they are on.
+	await waitFor(() => assert.equal(page.screen.queryByRole("region", { name: "Set up Shop web" }), null));
+	// The board: an improvement is planned first, so it is with what is in progress, or already needs you.
+	await page.user.click(page.screen.getByRole("tab", { name: "Captures" }));
 	await page.screen.findByText("Dark mode please");
-	// Set up: the steps make way for the reports.
-	assert.equal(page.screen.queryByRole("region", { name: "Set up Shop web" }), null);
+	assert.deepEqual(
+		page.screen.getAllByRole("region").map((column) => column.getAttribute("aria-label")),
+		["Needs you", "In progress", "Shipped: check it", "Saved for later"],
+	);
+	// The settings are not on the board.
+	assert.equal(page.screen.queryByRole("button", { name: "Settings of Shop web" }), null);
+	// What a capture seldom needs is behind More.
+	assert.equal(page.screen.queryByRole("button", { name: "Dismiss" }), null);
+	await page.user.click(page.screen.getByRole("button", { name: "More about: Dark mode please" }));
 	await page.user.click(page.screen.getByRole("button", { name: "Dismiss" }));
 	await page.screen.findByRole("button", { name: /dismissed/i });
 });
