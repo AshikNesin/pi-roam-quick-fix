@@ -109,6 +109,12 @@ it("keeps 0.1.0's apps and captures, and gives devices no more than they had", a
 				const [row] = (await store.apps.one.page({ app }, 1, context)).items;
 				assert.deepEqual(row!.settings, { ...FIRST_SETTINGS, ...settings });
 				assert.equal(row!.settings.devices, "send");
+				// An app of its own then, a project of the one Quick fix now: under its id, not named yet.
+				assert.deepEqual([row!.app, row!.name], [app, ""]);
+				assert.deepEqual(
+					(await store.captures.all.page({}, 10, context)).items.map(({ id }) => id),
+					["capture-1"],
+				);
 				const kept = await store.capture({ id: "capture-1" }, context);
 				assert.equal(kept!.session, null);
 				assert.deepEqual(

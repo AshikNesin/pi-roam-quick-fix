@@ -2,12 +2,13 @@
 
 Send a bug or an improvement from any app you own to your Pi, and get back a checked change.
 
-A bug you send becomes a session in the app's project. Its agent works in a git worktree of its own, on a branch
+There is one Quick fix on your Pi, and it holds every project you send from. A bug you send becomes a session in its
+project. Its agent works in a git worktree of its own, on a branch
 `quickfix/…`; when it is done, your check command runs. A pass makes the capture Ready, with the branch to look at.
 Nothing is pushed until you press **Ship it**, or chose "Fix and ship" for that kind of capture. The agent uses the model
 you chose in Pi Roam, so what you send and the code it reads go to that model's provider.
 
-![An app's captures: a plan to approve, one needing an answer, and one ready with its branch](./images/captures.png)
+![Quick fix: the captures of two projects in one list, the projects, and the devices](./images/captures.png)
 
 ## Install
 
@@ -27,33 +28,38 @@ pi-roam plugin update git:github.com/AshikNesin/pi-roam-quick-fix
 
 To remove it, the same with `remove`. What it stored stays.
 
-## Set up an app
+## Set up a project
 
-Only an owner of the Pi can add or change an app: its commands run as the Pi does.
+Quick fix is there once the plugin is installed: open it from its tile on Home. It is one of Pi's things, so it also
+shows among them in Coding. Only an owner of the Pi can add or change a project: its commands run as the Pi does.
 
-In **Coding**, open the **…** menu of your app's project, choose **New…**, then **App**. Its page shows four steps, and
-marks the first three as you do them; with your first capture, the captures take their place:
+Under **Add a project**, pick one of your projects in Coding and press **Add**. The fixes are made in sessions of that
+project, in the folder it starts its sessions in. Its row then shows three steps, and marks the first two as you do
+them; with its first capture, they make way:
 
-![A new app's page: four numbered steps](./images/setup.png)
+![Two projects in Quick fix, each with its three steps](./images/setup.png)
 
-1. **Tell your Pi where the code is.** The repository folder of your app, on the computer your Pi runs on.
-2. **Add the tag to your web app**, on every page. Visitors see nothing. [More on the tag](#in-your-web-app).
-3. **Connect your browser.** Open your web app with `#quickfix` at the end of its address, press **Connect**, then
-   **Approve** in Pi Roam. Once is enough for [all your apps](#several-apps).
-4. **Send your first bug.** Press the **Quick fix** button in your web app, click what is wrong and say what you
-   expected. The capture shows up on the app's page, and your Pi starts on a fix.
+1. **Add the tag to your web app**, on every page. Visitors see nothing. [More on the tag](#in-your-web-app).
+2. **Connect your browser.** Open your web app with `#quickfix` at the end of its address, press **Connect**, then
+   **Approve** in Pi Roam. Once is enough for [all your projects](#several-projects).
+3. **Send your first bug.** Press the **Quick fix** button in your web app, click what is wrong and say what you
+   expected. The capture shows up in Quick fix, and your Pi starts on a fix.
 
-Two things make the fixes good, both in the app's **Settings**:
+Two things make the fixes good:
 
-- a **check command**, such as `pnpm test`: a fix is ready only once it passes. A worktree starts without what git
-  ignores, so set a **setup command** too when the check needs dependencies (`pnpm install`).
-- a model in the project's session defaults: the agent uses it.
+- a **check command**, such as `pnpm test`, in the project's **Settings** in its row: a fix is ready only once it
+  passes. A worktree starts without what git ignores, so set a **setup command** too when the check needs dependencies
+  (`pnpm install`).
+- a model in the Coding project's session defaults: the agent uses it.
 
-![An app's settings](./images/settings.png)
+![A project's settings, open in its row](./images/settings.png)
+
+A project of Coding that starts its sessions in no folder, or on another machine, asks for its **Repository folder**
+there.
 
 ## What happens to a capture
 
-Each kind (bug, improvement, note) has one action in the app's settings:
+Each kind (bug, improvement, note) has one action in the project's settings:
 
 | Action | |
 | --- | --- |
@@ -90,17 +96,17 @@ These bind this plugin's own shipping. An agent with a shell can do whatever you
    <script src="http://127.0.0.1:8799/x/io.nesin.quickfix/quickfix.js" data-app="…" async></script>
    ```
 
-   Copy it from the app's page in Pi Roam, which fills in `data-app` and your Pi's address.
+   Copy it from the project's row in Quick fix (**Tag**), which fills in `data-app` and your Pi's address.
 
    | Attribute | |
    | --- | --- |
-   | `data-app` | which app on your Pi this one is; see [several apps](#several-apps) |
+   | `data-app` | which project of Quick fix this web app is; see [several projects](#several-projects) |
    | `data-pi` | where your Pi is, such as `https://fix.example.com`; needed only when the file comes from elsewhere |
    | `data-release` | the commit your app was built from; without it the app can't ask "Is it fixed?" |
    | `data-button="off"` | hides the button and leaves <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>.</kbd> |
 
-   That is a Pi on this computer. For an app that is online, set the [tunnel](#reach-it-from-outside) up first: the app's page
-   in Pi Roam then shows the tag with its address.
+   That is a Pi on this computer. For an app that is online, set the [tunnel](#reach-it-from-outside) up first: the project's
+   row then shows the tag with its address.
 
 2. Open your app with `#quickfix` at the end of its address and [connect your browser](#connect-a-browser).
 3. To read plans and answers there, set **Paired devices may** to "Also read answers and reply".
@@ -113,7 +119,7 @@ to keep visitors away from your Pi, load it from [jsDelivr](https://www.jsdelivr
 <script src="https://cdn.jsdelivr.net/gh/AshikNesin/pi-roam-quick-fix@latest/quickfix.js" data-pi="https://fix.example.com" data-app="…" async></script>
 ```
 
-Or serve it yourself: download it from the app's page in Pi Roam. Both need `data-pi`.
+Or serve it yourself: download it from the project's **Tag** in Quick fix. Both need `data-pi`.
 
 A strict content security policy needs your Pi's address in `script-src` (or `https://cdn.jsdelivr.net`) and in
 `connect-src`, and `blob:` in `img-src` for image previews.
@@ -126,32 +132,45 @@ injected into your app could read it.
 An element's source file is found in development builds of Vue and of React up to 18, or from a `data-source` attribute.
 React 19 no longer tells it; there you get the component's name.
 
-## Several apps
+## Several projects
 
-Add an app in Pi Roam for each one you send from: each has its own repository folder, commands and captures, and its
-own tag. `data-app` in the tag is the app's id on your Pi, and says where what you send from that page goes.
+Add each project you send from to Quick fix: each has its own repository folder, commands and settings, and its own
+tag. `data-app` in the tag is the project's id in Quick fix, and says where what you send from that page goes. Their
+captures are one list, each with its project's name; **Show** narrows it to one.
 
-You connect a browser once, not once for each app. A connected browser or device is good for every app on your Pi:
+A new project starts with the choices of one you have: what each kind of capture does, how it ships, what devices may
+do and the tunnel. Its check command and its instructions are its own.
 
-- Two apps at one address (two projects you run on `localhost:3000` in turn, or `/shop` and `/admin` of one site)
-  share the connection, and each page sends to its own app.
-- A browser keeps its connection for each site, so an app at another address asks once more: one press on **Approve**.
-- A device shows on every app's page. **Unpair** on any of them ends it for all.
-- What a device may do in an app is that app's **Paired devices may**.
-- One tunnel is enough: set the same **Tunnel host name** on each app.
+You connect a browser once, not once for each project. A connected browser or device is good for all of them:
 
-A tag without `data-app` still works: what it sends goes to the app the browser was connected on. An id from another
-Pi, or of an app you deleted, is refused: copy the tag again.
+- Two projects at one address (two you run on `localhost:3000` in turn, or `/shop` and `/admin` of one site)
+  share the connection, and each page sends to its own project.
+- A browser keeps its connection for each site, so a web app at another address asks once more: one press on **Approve**.
+- **Unpair** ends a device for every project.
+- What a device may do in a project is that project's **Paired devices may**.
+- One tunnel is enough: a new project takes the **Tunnel host name** of one you have.
+
+A tag without `data-app` still works: what it sends goes to the project the browser was connected on. An id from another
+Pi, or of a project you removed, is refused: copy the tag again.
+
+**Remove project** in a project's settings takes it out of Quick fix with its captures, and stops its agents. Its
+branches, its worktrees and the project in Coding stay.
+
+### Coming from 0.6.0
+
+Up to 0.6.0 you made an app in each project. Those apps are projects of the one Quick fix now, with their settings,
+captures and ids, so the tags in your web apps and your paired devices work as they are. The apps themselves are still
+in your projects, and each opens the same Quick fix: delete them when you like, which removes nothing of it.
 
 ## Connect a browser
 
 **The browser you use Pi Roam in.** Open your app with `#quickfix` at the end of its address and press **Connect**. Pi Roam
-opens in a new tab and shows the app, the site and the browser. Press **Approve**: the tab closes and the sheet is ready. If
+opens in a new tab and shows the project, the site and the browser. Press **Approve**: the tab closes and the sheet is ready. If
 Pi Roam asks you to sign in first, the approval comes after it.
 
 ![The approval in Pi Roam: the app, the site, the browser and the device's name](./images/pairing.png)
 
-**A phone, or a browser that isn't signed in to Pi Roam.** On the app's page, press **Pair a device**, then **Make a one-time link**, and open the link on the
+**A phone, or a browser that isn't signed in to Pi Roam.** In Quick fix, press **Pair a device**, then **Make a one-time link**, and open the link on the
 other device, or scan its QR code. It connects that browser at once, one time, within 10 minutes. The link opens at the
 **Web app address**, which is kept from the first browser you approve; change it there or in the settings. Another device
 also has to reach your Pi: while Pi Roam is open at `http://127.0.0.1` and no [tunnel](#reach-it-from-outside) is set, the
@@ -192,21 +211,21 @@ curl -H "Authorization: Bearer $QUICKFIX_TOKEN" -F 'text=SAVE10 is not taken off
 | Field | |
 | --- | --- |
 | `text` | what is wrong, up to 5,000 characters; required |
-| `app` | the app's id, as `data-app` in its tag: the app this is for. Without it, the app whose page made the token's link |
-| `kind` | `issue`, `feature_request` or `other`: picks the action from the app's settings |
+| `app` | the project's id, as `data-app` in its tag: the project this is for. Without it, the project the token's link was made for |
+| `kind` | `issue`, `feature_request` or `other`: picks the action from the project's settings |
 | `intent` | `save`, `plan`, `fix` or `ship`: the action for this one, over the settings. `ship` is `fix` unless devices may ship or the kind's action is "Fix and ship" |
 | `image`, `images` | up to 5 PNG, JPEG or WebP of 10 MB each |
 | `url`, `app_version`, `release`, `os_name`, `os_version`, `element`, `diagnostics` | context for the agent |
 | `capture_id` | 8 to 64 of `A-Z a-z 0-9 _ -`, yours: a repeat with the same one is taken once |
 
-A token is good for every app on your Pi: name the one you mean with `app`.
+A token is good for every project in Quick fix: name the one you mean with `app`.
 
 The answer holds the capture's `id` in `data`. With the same token:
 
 | Request | |
 | --- | --- |
 | `GET …/api/v1/feedback/<id>` | its state and branch |
-| `GET …/api/v1/feedback?release=<commit>` | the device's 20 newest in the app `&app=<id>` names, else the one it was connected on; `live`: whether that commit holds the shipped change |
+| `GET …/api/v1/feedback?release=<commit>` | the device's 20 newest in the project `&app=<id>` names, else the one it was connected on; `live`: whether that commit holds the shipped change |
 | `POST …/api/v1/feedback/<id>/reply` | JSON `{ "do": "reply", "text": "…" }`, or `do` as `approve`, `ship` or `confirm` |
 
 What the agent said is in them, and replies are taken, only where **Paired devices may** allows it. What a command printed
@@ -214,7 +233,7 @@ stays on your Pi.
 
 ## Reach it from outside
 
-Put your tunnel's host name in the app's **Tunnel host name**, and forward only this plugin's path. With cloudflared:
+Put your tunnel's host name in a project's **Tunnel host name**, and forward only this plugin's path. With cloudflared:
 
 ```yaml
 ingress:
@@ -237,12 +256,12 @@ as cloudflared does. Everything else of the Pi stays off the internet.
    field `image` = Converted Image.
 5. **Show Notification** with the result.
 
-Get the token [with `curl`](#send) first. It stands in the shortcut: don't share it. **Unpair** on the app's page ends it at once.
+Get the token [with `curl`](#send) first. It stands in the shortcut: don't share it. **Unpair** in Quick fix ends it at once.
 
 ## Limits
 
 - Repositories and commands are on the device the Pi runs on.
-- Two agents work at once, at most 20 captures start in 24 hours; the rest wait. An app takes 200 a day.
+- Two agents work at once, at most 20 captures start in 24 hours; the rest wait. A project takes 200 a day.
 - A failed check, or a commit your hooks refuse, sends the agent back twice, then the capture needs you. So does an
   agent still at work after two hours.
 - With no check command a change is Ready unchecked, and says so.
@@ -251,8 +270,8 @@ Get the token [with `curl`](#send) first. It stands in the shortcut: don't share
 - The text you send reaches the agent as a description, marked as data. It is still text an agent reads: pair only
   devices you trust, and never ship a token inside a public app.
 - Worktrees are in `~/.quickfix`. **Dismiss** and **It works** remove a capture's worktree unless it holds uncommitted work, and keep
-  its branch. **Fix again** makes a new one and leaves the earlier. Deleting the app
-  stops its agents and leaves the worktrees.
+  its branch. **Fix again** makes a new one and leaves the earlier. Removing a
+  project stops its agents and leaves the worktrees.
 
 ## Develop
 

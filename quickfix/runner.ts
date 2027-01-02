@@ -208,7 +208,7 @@ export function serveRunner(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 			const machine = await until(one.thing, (id) => id !== "", ctx);
 			if (machine === "") throw new Stop("This device isn't there.");
 			const at = await reachMachine(things, keep.value, app.workspace, machine, ctx);
-			if (at === undefined) throw new Stop("This device can't be reached from the app's project.");
+			if (at === undefined) throw new Stop("This device can't be reached from the project.");
 			return { machine, at };
 		};
 
@@ -228,12 +228,14 @@ export function serveRunner(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 
 		const start = async (queued: CaptureRow, ctx: Root): Promise<void> => {
 			const app = await appOf(queued, ctx);
-			if (app.settings.folder === "") throw new Stop("Set the app's repository folder first, then press Fix.");
+			if (app.settings.folder === "")
+				throw new Stop("Set the project's repository folder in Quick fix first, then press Fix.");
 			// The app's commands run as the Pi does, for as long as who added it owns the Pi.
 			const access = await ctx.get(OwnerAccess, {
 				callerKey: callerKeyOf({ kind: "person", person: app.owner }),
 			});
-			if (!access.owner.value) throw new Stop("Who added this app no longer owns this Pi. Add the app again.");
+			if (!access.owner.value)
+				throw new Stop("Who added this project to Quick fix no longer owns this Pi. Add the project again.");
 			const { machine, at } = await deviceHost(app, ctx);
 			const folder = homed(app.settings.folder, at);
 			const branch = `quickfix/${slug(firstLine(queued.text))}-${queued.id.slice(-6)}${queued.run > 1 ? `-${queued.run}` : ""}`;
@@ -373,7 +375,7 @@ export function serveRunner(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 				head,
 				size: sizeText(size),
 				failures: 0,
-				note: checked ? row.said : `${row.said}\n\nNot checked: the app has no check command.`,
+				note: checked ? row.said : `${row.said}\n\nNot checked: the project has no check command.`,
 			};
 			const ships = row.ship !== "" || row.action === "ship";
 			await change(row, { ...passed, ...(ships ? SHIPPING : { state: "ready", step: "none" }) }, ctx);
@@ -416,7 +418,7 @@ export function serveRunner(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 			}
 			if (row.ship !== "owner") {
 				const { size } = found;
-				if (settings.check === "") return unshipped(row, "the app has no check command.", "", ctx);
+				if (settings.check === "") return unshipped(row, "the project has no check command.", "", ctx);
 				if (size.protected.length > 0)
 					return unshipped(
 						row,
@@ -524,7 +526,20 @@ export function serveRunner(host: FacetHost<PiRoamPrincipal>, place: Place): voi
 			}
 		};
 
+		/** Names the projects that were apps of their own before 0.7.0 after those apps, once. */
+		const nameOld = async (ctx: Root): Promise<void> => {
+			const { items } = await store.apps.all.page({}, 200, ctx);
+			for (const { app, name, settings } of items) {
+				if (name !== "") continue;
+				const old = await things.nameOf({ thing: app }, ctx).catch(() => null);
+				if (old) await store.configure({ app, name: old, settings }, ctx);
+			}
+		};
+
 		self.onLive(async (ctx) => {
+			await runtime.value.host
+				.root((root) => nameOld(root), ctx)
+				.catch((error) => reportError("quickfix: the projects couldn't be named", error, BACKGROUND_CONTEXT));
 			const running = new Set<Promise<void>>();
 			while (!ctx.abortSignal?.aborted) {
 				try {

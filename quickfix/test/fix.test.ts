@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT, type EpochMs, epochNow } from "@earendil-works/pi-roam/v1";
-import { Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { person } from "@earendil-works/pi-roam/v1/testing";
 import { FIRST_SETTINGS } from "../contract.ts";
@@ -171,7 +170,7 @@ describe("a fix", { concurrency: false }, () => {
 		);
 	});
 
-	it("stops the agent when its app is deleted", async () => {
+	it("stops the agent when its project is removed", async () => {
 		w = await world([shell("sleep 60"), "Done."]);
 		await w.send(await w.pair(), { text: "Comma" });
 		const { session } = await started(w);
@@ -182,7 +181,8 @@ describe("a fix", { concurrency: false }, () => {
 			);
 		for (let i = 0; i < 60 && (await state()) !== "working"; i++) await sleep(200);
 		assert.equal(await state(), "working");
-		await w.asServer(async (ctx) => (await ctx.get(Things, {})).remove({ thing: app }, ctx));
+		await w.whole(w.owner, (held, ctx) => held.remove({ project: app }, ctx));
+		assert.deepEqual(await w.whole(w.owner, async (held) => held.projects.value), []);
 		for (let i = 0; i < 60 && (await state()) === "working"; i++) await sleep(200);
 		assert.equal(await state(), "idle");
 	});
@@ -194,8 +194,8 @@ describe("a fix", { concurrency: false }, () => {
 		const { app, project: workspace, folder } = w;
 		await w.asServer(async (ctx) => {
 			const store = await ctx.get(Store, {});
-			await store.addApp({ app, workspace, owner: ann.person }, ctx);
-			await store.configure({ app, settings: { ...FIRST_SETTINGS, folder } }, ctx);
+			const settings = { ...FIRST_SETTINGS, folder };
+			await store.addApp({ app, workspace, owner: ann.person, name: "Shop web", settings }, ctx);
 		});
 		await w.send(token, { text: "Comma" });
 		assert.match((await w.reaches("failed")).note, /no longer owns this Pi/);

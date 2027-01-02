@@ -15,7 +15,7 @@ Point at what is wrong in your own web app:
 
 Then follow, answer and ship it there or in Pi Roam:
 
-![The captures of an app: a plan to approve, a bug whose agent asks a question, and a bug fixed on a branch](./quickfix/images/captures.png)
+![Quick fix in Pi Roam: the captures of two projects in one list, the projects, and the devices](./quickfix/images/captures.png)
 
 The same list on a phone:
 
@@ -40,20 +40,26 @@ Or without a terminal, such as with the macOS app: search for **Plugins** in Pi 
 
 ## Set up
 
-1. In Pi Roam, open **Coding**, the **…** menu of your app's project, **New…**, then **App**.
-2. Follow the four steps on its page: say where the code is, add the tag to your web app, connect your browser, send
-   your first bug.
+There is one Quick fix on your Pi, for all your projects, and it is there once the plugin is installed.
 
-![A new app's page: four numbered steps](./quickfix/images/setup.png)
+1. Open **Quick fix** from Home.
+2. Under **Add a project**, pick one of your projects in Coding and press **Add**. Where its code is comes with the
+   project.
+3. Follow the three steps in its row: add the tag to your web app, connect your browser, send your first bug.
 
-The tag looks like this, with your Pi's address and the app filled in:
+![Two projects in Quick fix, each with its three steps](./quickfix/images/setup.png)
+
+Do step 2 again for each further project: each has its own tag, its own check command and its own settings, and all
+their captures show in one list.
+
+The tag looks like this, with your Pi's address and the project filled in:
 
 ```html
 <script src="http://127.0.0.1:8799/x/io.nesin.quickfix/quickfix.js" data-app="…" async></script>
 ```
 
-Visitors see nothing: only a browser you connected does. With [several apps](./quickfix/README.md#several-apps) on one
-Pi, each has its own tag, and a browser you connected once works for all of them. For an app that is online, set up a
+Visitors see nothing: only a browser you connected does. With [several projects](./quickfix/README.md#several-projects),
+each has its own tag, and a browser you connected once works for all of them. For an app that is online, set up a
 [tunnel](./quickfix/README.md#reach-it-from-outside) first, or Chrome asks every visitor for access to their device.
 
 ## Connect your browser
@@ -65,13 +71,13 @@ There is no code to type, and that browser stays connected.
 
 ![The approval in Pi Roam: the app, the site, the browser and the device's name](./quickfix/images/pairing.png)
 
-For a phone, press **Pair a device** on the app's page in Pi Roam, then **Make a one-time link**, and scan the QR code. The link works once, within 10
+For a phone, press **Pair a device** in Quick fix in Pi Roam, then **Make a one-time link**, and scan the QR code. The link works once, within 10
 minutes, and the phone has to reach your Pi, such as through the tunnel.
 [More on connecting](./quickfix/README.md#connect-a-browser).
 
 ## More
 
-Setting up an app, the sheet for web apps, sending with `curl` or an iPhone Shortcut, shipping, the tunnel and the
+Projects and their settings, the sheet for web apps, sending with `curl` or an iPhone Shortcut, shipping, the tunnel and the
 limits:
 [quickfix/README.md](./quickfix/README.md).
 

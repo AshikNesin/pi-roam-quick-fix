@@ -1,16 +1,15 @@
-// What the page's test does in the test process: adds an app as a person, which `page.make` (the server) may not, and sends as `curl` does, with no site.
-import { BACKGROUND_CONTEXT, type PersonId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
-import { caseServer } from "@earendil-works/pi-roam/v1/testing";
+// What the page's test does in the test process: finds the Pi's one Quick fix, and sends as `curl` does, with no site.
+import { BACKGROUND_CONTEXT, type IdOf, until } from "@earendil-works/pi-roam/v1";
+import { OneThing } from "@earendil-works/pi-roam/v1/server";
+import { caseServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { AppKind } from "../contract.ts";
 import { quickfixPlugin } from "../plugin.ts";
-import type { AppId } from "../store.ts";
 
-export async function addApp(workspace: WorkspaceId, person: PersonId): Promise<AppId> {
+/** Quick fix's thing: seeded in Pi when the plugin registered. */
+export async function quickfix(): Promise<IdOf<typeof AppKind>> {
 	return caseServer().host.root(async (ctx) => {
-		const by = { kind: "person", person } as const;
-		const input = { workspace, name: "Shop web", input: {} as never, by };
-		return (await makeThing(await ctx.get(Things, {}), AppKind, input, ctx)).thing as AppId;
+		const one = await ctx.get(OneThing, { kind: AppKind.name });
+		return (await until(one.thing, (id) => id !== "", within("Quick fix", ctx))) as IdOf<typeof AppKind>;
 	}, BACKGROUND_CONTEXT);
 }
 

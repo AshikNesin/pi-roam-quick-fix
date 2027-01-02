@@ -104,7 +104,12 @@ describe("pairing", () => {
 	});
 
 	it("is an owner's alone, like the settings", async () => {
-		const ann = await person(w.t, { name: "Ann", in: [w.project], role: "admin" }, context);
+		// An Admin where Quick fix is, and still no owner of the Pi.
+		const ann = await person(w.t, { name: "Ann", in: [w.pi], role: "admin" }, context);
+		await assert.rejects(
+			w.whole(ann, (held, ctx) => held.add({ workspace: w.project, name: "Ann's" }, ctx)),
+			/only an owner/i,
+		);
 		await assert.rejects(
 			w.holding((held, ctx) => held.pair({ name: "Ann's", site: "" }, ctx), ann),
 			/only an owner/i,
@@ -223,7 +228,7 @@ describe("several apps", () => {
 
 	it("lets a device do in each app what that app's settings say", async () => {
 		const talk = (held: { settings: { value: Settings } }) => ({ ...held.settings.value, devices: "talk" as const });
-		await w.holding((held, ctx) => held.configure(talk(held), ctx), w.owner, w.project, admin);
+		await w.holding((held, ctx) => held.configure(talk(held), ctx), w.owner, admin);
 		assert.equal(data(await reads(`?app=${admin}`)).devices, "talk");
 		assert.equal(data(await reads(`?app=${w.app}`)).devices, "send");
 	});
@@ -236,14 +241,9 @@ describe("several apps", () => {
 
 	it("shows a connected device on every app, and unpairs it from any", async () => {
 		const names = (of: World["app"]) =>
-			w.holding(async (held) => held.devices.value.map(({ name }) => name), w.owner, w.project, of);
+			w.holding(async (held) => held.devices.value.map(({ name }) => name), w.owner, of);
 		// Made on the admin's page, and opened wherever.
-		const { link } = await w.holding(
-			(held, ctx) => held.pair({ name: "Tablet", site: SHOP }, ctx),
-			w.owner,
-			w.project,
-			admin,
-		);
+		const { link } = await w.holding((held, ctx) => held.pair({ name: "Tablet", site: SHOP }, ctx), w.owner, admin);
 		const theirs = String(data(await trade({ link })).token);
 		assert.equal((await w.send(theirs, { text: "From the shop", intent: "save", app: w.app })).status, 201);
 		assert.ok((await names(w.app)).includes("Tablet") && (await names(admin)).includes("Tablet"));

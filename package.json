@@ -1,6 +1,6 @@
 {
 	"name": "pi-roam-quick-fix",
-	"version": "0.6.0",
+	"version": "0.7.0",
 	"description": "Send a bug or an improvement from any app you own to your Pi, and get back a checked change.",
 	"keywords": [
 		"pi-roam-plugin"

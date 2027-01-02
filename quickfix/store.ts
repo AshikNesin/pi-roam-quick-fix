@@ -45,8 +45,11 @@ import { quickfixPlugin } from "./plugin.ts";
 export type AppId = IdOf<typeof AppKind>;
 export const AppId = str<AppId>();
 
-/** An app: where it lives, whose sessions its fixes are, its settings. */
-export const AppRow = obj({ app: AppId, workspace: WorkspaceId, owner: PersonId, settings: Settings });
+/**
+ * A project of Quick fix, kept under the name it had as an app of its own: the Coding project its fixes' sessions are
+ * made in, whose sessions they are, its name (`""`: one from before 0.7.0 that wasn't named yet) and its settings.
+ */
+export const AppRow = obj({ app: AppId, workspace: WorkspaceId, owner: PersonId, name: str(), settings: Settings });
 export type AppRow = Static<typeof AppRow>;
 
 /** A device: it sends to every app of this Pi. `app` is the one it was connected on, where what names no app goes. */
@@ -186,7 +189,7 @@ export const AppsV2 = evolveTable(AppsV1, (t) =>
 		}),
 	),
 );
-const Apps = evolveTable(AppsV2, (t) =>
+export const AppsV3 = evolveTable(AppsV2, (t) =>
 	t.json(
 		"settings",
 		json(Settings, {
@@ -195,6 +198,8 @@ const Apps = evolveTable(AppsV2, (t) =>
 		}),
 	),
 );
+/** 0.7.0: an app is a project of the one Quick fix, with a name of its own. */
+const Apps = evolveTable(AppsV3, (t) => t.add("name", str({ default: "" })));
 /** Named for the typed codes it held up to 0.3.0. */
 const LinksV1 = quickfixPlugin.table("codes", {
 	version: 1,
@@ -235,7 +240,7 @@ export const CapturesV1 = quickfixPlugin.table("captures", {
 		by_started: ["startedAt"],
 	},
 });
-const Captures = evolveTable(CapturesV1, (t) =>
+export const CapturesV2 = evolveTable(CapturesV1, (t) =>
 	t
 		.add("deviceId", str({ default: "" }))
 		.add("action", str({ default: "fix" }))
@@ -249,6 +254,8 @@ const Captures = evolveTable(CapturesV1, (t) =>
 		.add("link", str({ default: "" }))
 		.index("by_device", ["deviceId", "at", "id"]),
 );
+/** 0.7.0: every project's captures are one list. */
+const Captures = evolveTable(CapturesV2, (t) => t.index("by_at", ["at", "id"]));
 
 /** A one-time secret an owner made: a link's, or an approved browser's grant. Its hash only. */
 const NewLink = obj({
@@ -278,14 +285,17 @@ export const Store = quickfixPlugin.local("store", {
 		/** Every app has every device. */
 		devices: queries(DeviceRow, { all: obj({}) }),
 		captures: queries(CaptureRow, {
+			/** Every project's, newest first. */
+			all: obj({}),
 			ofApp: obj({ app: AppId }),
 			ofDevice: obj({ device: str() }),
 			/** What the runner acts on, oldest first. */
 			due: obj({}),
 			ofSession: obj({ session: SessionId }),
 		}),
-		addApp: method(obj({ app: AppId, workspace: WorkspaceId, owner: PersonId })),
-		configure: method(obj({ app: AppId, settings: Settings })),
+		addApp: method(AppRow),
+		/** Changes a project's settings, and its name when one is given. */
+		configure: method(obj({ app: AppId, name: opt(str()), settings: Settings })),
 		removeApp: method(obj({ app: AppId })),
 		/** Adds a one-time secret; `false` when its browser's request was approved before. */
 		addLink: method(NewLink, union([lit(true), lit(false)])),
@@ -342,7 +352,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		return {
 			apps: self.queries(
 				apps,
-				{ map: (row) => row, reads: ["app", "workspace", "owner", "settings"] },
+				{ map: (row) => row, reads: ["app", "workspace", "owner", "name", "settings"] },
 				{
 					one: ({ app }: { app: AppId }) => query(Apps).where((row) => eq(row.app, app)),
 					all: (_all: object) => query(Apps),
@@ -357,6 +367,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				captures,
 				{ map: read, reads: Object.keys(FIELDS) as (keyof typeof FIELDS)[] },
 				{
+					all: (_all: object) => query(Captures).orderBy((row) => row.at, "desc"),
 					ofApp: ({ app }: { app: AppId }) =>
 						query(Captures)
 							.where((row) => eq(row.app, app))
@@ -376,12 +387,12 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			),
 			addApp: (row, ctx) =>
 				self.tx(async (tx) => {
-					tx.put(apps, { ...row, settings: FIRST_SETTINGS });
+					tx.put(apps, row);
 					return null;
 				}, ctx),
-			configure: ({ app, settings }, ctx) =>
+			configure: ({ app, name, settings }, ctx) =>
 				self.tx(async (tx) => {
-					tx.update(apps, { app }, { settings });
+					tx.update(apps, { app }, name === undefined ? { settings } : { name, settings });
 					return null;
 				}, ctx),
 			removeApp: ({ app }, ctx) =>
